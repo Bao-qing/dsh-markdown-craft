@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="dms2-page" x1="6" y1="5.5" x2="24" y2="29.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5582F6"/>
+      <stop offset="100%" stop-color="#3452CF"/>
+    </linearGradient>
+    <linearGradient id="dms2-pen" x1="-3" y1="-8" x2="3" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <mask id="dms2-page-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="36">
+      <rect width="36" height="36" fill="#FFFFFF"/>
+      <g transform="translate(24.4 23.4) rotate(45)">
+        <rect x="-4.2" y="-9.2" width="9.8" height="14.5" rx="2.4" fill="#000000"/>
+        <path d="M-4.2 2.4H5.6L1.3 9.2C0.8 10.1 -0.8 10.1 -1.3 9.2L-4.2 2.4Z" fill="#000000"/>
+      </g>
+    </mask>
+    <mask id="dms2-nib-hole" maskUnits="userSpaceOnUse" x="-10" y="-10" width="20" height="20">
+      <rect x="-10" y="-10" width="20" height="20" fill="#FFFFFF"/>
+      <circle cx="0" cy="2.3" r="0.95" fill="#000000"/>
+      <rect x="-0.4" y="2.6" width="0.8" height="5.4" fill="#000000"/>
+    </mask>
+  </defs>
+  <g mask="url(#dms2-page-cut)">
+    <rect x="6" y="5.5" width="18.2" height="24" rx="3.6" fill="url(#dms2-page)"/>
+    <path d="M9.7 19V11.2H11.75L15.1 15.45L18.45 11.2H20.5V19H18.55V14.35L15.5 18.15H14.7L11.65 14.35V19H9.7Z" fill="#FFFFFF"/>
+    <rect x="9.7" y="22.3" width="7.2" height="2" rx="1" fill="#FFFFFF" fill-opacity="0.78"/>
+  </g>
+  <g transform="translate(24.4 23.4) rotate(45)">
+    <rect x="-2.4" y="-7.6" width="4.8" height="2.3" rx="1.05" fill="#FBBF24"/>
+    <path d="M-2.4 -4.2H2.4V2.9L0.55 7.25C0.35 7.7 -0.35 7.7 -0.55 7.25L-2.4 2.9V-4.2Z" fill="url(#dms2-pen)" mask="url(#dms2-nib-hole)"/>
+  </g>
+</svg>

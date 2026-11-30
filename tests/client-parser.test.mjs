@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const clientSource = readFileSync(path.resolve(__dirname, '../client.js'), 'utf8');
+
+function loadPureClientHelpers() {
+  const start = clientSource.indexOf('function parseSessionFileAddress(');
+  const end = clientSource.indexOf('function createSimpleStore(');
+  assert.ok(start > 0 && end > start, 'Expected pure helper section in client.js');
+  const snippet = `
+    const MODE_PREF_KEY = 'test-mode';
+    const INTERACTIVE_PREF_KEY = 'test-interactive';
+    const SYNC_SCROLL_PREF_KEY = 'test-sync';
+    const readPref = (_k, fb) => fb;
+    ${clientSource.slice(start, end)}
+    return {
+      parseSessionFileAddress,
+      buildSessionFileAddress,
+      resolveRelativePath,
+      parseFenceAttrs,
+      collectReferenceDefinitions,
+      consumeHtmlCommentBlock,
+      stripInlineHtmlComments,
+      parseMarkdownBlocks,
+      replaceBlockLines,
+      toggleTaskCheckboxInBlock,
+      insertBlockAt,
+      deleteBlockAt,
+      duplicateBlockAt,
+      moveBlockOrder,
+      convertBlockKind,
+      parseGfmTable,
+      serializeGfmTable,
+      parseFrontmatterProps,
+      serializeFrontmatterProps,
+      formatMentionToken,
+      findTargetBlockForLine,
+      getLineCharRange,
+      makeTabKey,
+      resolveDocumentPath,
+      createTabStore,
+    };
+  `;
+  return new Function(snippet)();
+}
+
+const helpers = loadPureClientHelpers();
+
+describe('client.js URI & path helpers', () => {
+  it('round-trips session file addresses with spaces and CJK characters', () => {
+    const addr = helpers.buildSessionFileAddress('sess-1', 'notes/六自由度 笔记.md');
+    const parsed = helpers.parseSessionFileAddress(addr);
+    assert.deepEqual(parsed, {
+      scope: 'session',
+      sessionId: 'sess-1',
+      path: 'notes/六自由度 笔记.md',
+    });
+  });
+
+  it('resolves relative paths against Windows and POSIX document paths', () => {
+    assert.equal(
+      helpers.resolveRelativePath('D:/docs/notes/a.md', './assets/demo.json'),
+      'D:/docs/notes/assets/demo.json',
+    );
+    assert.equal(
+      helpers.resolveRelativePath('/home/user/notes/a.md', '../media/icon.png'),
+      '/home/user/media/icon.png',
+    );
+    assert.equal(helpers.formatMentionToken('notes/with space.md'), '@"notes/with space.md"');
+    assert.equal(helpers.formatMentionToken('notes/plain.md'), '@notes/plain.md');
+  });
+});
+
+describe('client.js Markdown block parser', () => {
+  it('parses frontmatter, headings, tables, math, GitHub HTML, chat fences, and generic dsh-tool blocks', () => {
+    const doc = [
+      '---',
+      'title: "Demo Note"',
+      'tags: [alpha, beta]',
+      '---',
+      '',
+      '<p align="center">',
+      '  <img src="build/icon.png" width="96" alt="Logo">',
+      '</p>',
+      '',
+      '# Title',
+      '',
+      '| Col A | Col B |',
+      '| :--- | ---: |',
+      '| 1 | 2 |',
+      '',
+      '$$',
+      'E = mc^2',
+      '$$',
+      '',
+      '```diff',
+      '- old',
+      '+ new',
+      '```',
+      '',
+      '```dsh-tool:custom_viz src="./assets/dsh-tools/viz.json" title="Viz"',
+      '```',
+      '',
+      '<details>',
+      '<summary>More</summary>',
+      '',
+      'Inside details',
+      '',
+      '</details>',
+    ].join('\n');
+
+    const blocks = helpers.parseMarkdownBlocks(doc, new Set(['diff', 'math']), true);
+    assert.deepEqual(
+      blocks.map((b) => (b.kind === 'prose' ? `prose:${b.subkind}` : b.kind)),
+      [
+        'prose:frontmatter',
+        'prose:html',
+        'prose:heading',
+        'prose:table',
+        'prose:math',
+        'chat-fence',
+        'dsh-tool',
+        'prose:html',
+      ],
+    );
+    assert.equal(blocks[6].toolName, 'custom_viz');
+    assert.equal(blocks[6].src, './assets/dsh-tools/viz.json');
+    assert.equal(blocks[6].title, 'Viz');
+  });
+
+  it('supports insert, delete, duplicate, move, convert, and task checkbox toggle', () => {
+    const doc = '# Heading\n\n- [ ] Task one\n- [x] Task two\n\nParagraph';
+    const blocks = helpers.parseMarkdownBlocks(doc, new Set(), true);
+    assert.equal(blocks.length, 3);
+
+    const toggled = helpers.toggleTaskCheckboxInBlock(blocks[1].raw, 0);
+    assert.match(toggled, /- \[x\] Task one/);
+
+    const inserted = helpers.insertBlockAt(doc, blocks, 1, '## Sub');
+    assert.equal(helpers.parseMarkdownBlocks(inserted, new Set(), true)[1].raw, '## Sub');
+
+    const moved = helpers.moveBlockOrder(blocks, 2, 0);
+    assert.equal(helpers.parseMarkdownBlocks(moved, new Set(), true)[0].raw, 'Paragraph');
+
+    const deleted = helpers.deleteBlockAt(doc, blocks, 1);
+    assert.ok(!deleted.includes('Task one'));
+
+    assert.equal(helpers.convertBlockKind('# Heading', 'h2'), '## Heading');
+    assert.equal(helpers.convertBlockKind('- [ ] Task', 'quote'), '> Task');
+    assert.equal(helpers.convertBlockKind('> Quoted', 'paragraph'), 'Quoted');
+  });
+
+  it('parses single-line, consecutive, and multi-line HTML comments without rendering them as paragraphs', () => {
+    const doc = [
+      '---',
+      '',
+      '<!-- Replace the placeholder paths below once screenshots / GIFs are added under docs/assets/ -->',
+      '<!-- ![Overview](./docs/assets/overview.png) -->',
+      '',
+      '## Why `dsh-markdown-studio`?',
+      '',
+      '<!--',
+      'multi-line comment',
+      '',
+      'with blank line inside',
+      '-->',
+      '',
+      '<!-- lead note --> Visible **text**',
+      '',
+      '```html',
+      '<!-- literal inside fence -->',
+      '```',
+    ].join('\n');
+
+    const blocks = helpers.parseMarkdownBlocks(doc, new Set(), true);
+    assert.deepEqual(
+      blocks.map((b) => (b.kind === 'prose' ? `prose:${b.subkind}` : b.kind)),
+      [
+        'prose:hr',
+        'prose:comment',
+        'prose:heading',
+        'prose:comment',
+        'prose:paragraph',
+        'prose:fence',
+      ],
+    );
+    assert.equal(blocks[1].startLine, 2);
+    assert.equal(blocks[1].endLine, 4);
+    assert.equal(blocks[3].startLine, 7);
+    assert.equal(blocks[3].endLine, 12);
+    assert.equal(blocks[4].raw, '<!-- lead note --> Visible **text**');
+    assert.equal(helpers.stripInlineHtmlComments(blocks[4].raw).trim(), 'Visible **text**');
+    assert.match(blocks[5].raw, /<!-- literal inside fence -->/);
+  });
+
+  it('strips inline HTML comments while preserving inline code spans and escaped openings', () => {
+    assert.equal(
+      helpers.stripInlineHtmlComments('Hello <!-- hidden --> world'),
+      'Hello  world',
+    );
+    assert.equal(
+      helpers.stripInlineHtmlComments('Keep `<!-- in code -->` and `` `<!-- double -->` ``, drop <!-- gone -->!'),
+      'Keep `<!-- in code -->` and `` `<!-- double -->` ``, drop !',
+    );
+    assert.equal(
+      helpers.stripInlineHtmlComments(String.raw`Escaped \<!-- keep --> here`),
+      String.raw`Escaped \<!-- keep --> here`,
+    );
+    assert.equal(
+      helpers.consumeHtmlCommentBlock(['<!-- a --> <!-- b', 'still b -->', 'next'], 0),
+      2,
+    );
+  });
+});
+
+describe('client.js GFM table & YAML frontmatter round-trips', () => {
+  it('preserves escaped pipes, inline code pipes, and column alignments', () => {
+    const raw = [
+      '| Name | Code | Notes |',
+      '| :--- | :---: | ---: |',
+      String.raw`| Alpha | ` + '`a|b`' + String.raw` | left \| right |`,
+      '| Beta | $x+y$ | ok |',
+    ].join('\n');
+
+    const parsed = helpers.parseGfmTable(raw);
+    assert.ok(parsed);
+    assert.deepEqual(parsed.alignments, ['left', 'center', 'right']);
+    assert.equal(parsed.rows[0][1], '`a|b`');
+    assert.equal(parsed.rows[0][2], 'left | right');
+
+    const serialized = helpers.serializeGfmTable(parsed);
+    assert.deepEqual(helpers.parseGfmTable(serialized), parsed);
+  });
+
+  it('parses and serializes scalar & list YAML frontmatter properties and flags nested YAML as complex', () => {
+    const simple = '---\ntitle: "Hello: World"\ntags: [notes, markdown]\n---';
+    const parsed = helpers.parseFrontmatterProps(simple);
+    assert.equal(parsed.complex, false);
+    assert.equal(parsed.props.length, 2);
+    assert.deepEqual(parsed.props[1], { key: 'tags', kind: 'list', value: ['notes', 'markdown'] });
+    assert.deepEqual(
+      helpers.parseFrontmatterProps(helpers.serializeFrontmatterProps(parsed.props)),
+      parsed,
+    );
+
+    const complex = '---\nmeta:\n  nested: true\n---';
+    assert.equal(helpers.parseFrontmatterProps(complex).complex, true);
+  });
+
+  it('resolves exact and nearest block targets and character offsets for line navigation', () => {
+    const ranges = [
+      { startLine: 0, endLine: 3 },
+      { startLine: 10, endLine: 18 },
+      { startLine: 25, endLine: 28 },
+    ];
+    assert.deepEqual(helpers.findTargetBlockForLine(ranges, 14), {
+      index: 1,
+      exact: true,
+      innerFrac: 0.5,
+    });
+    // Blank line or hidden HTML comment line between blocks -> falls back to nearest following block
+    assert.deepEqual(helpers.findTargetBlockForLine(ranges, 20), {
+      index: 2,
+      exact: false,
+      innerFrac: 0,
+    });
+    // Past EOF -> falls back to last block
+    assert.deepEqual(helpers.findTargetBlockForLine(ranges, 99), {
+      index: 2,
+      exact: false,
+      innerFrac: 0,
+    });
+
+    const sample = 'line0\r\nline1 hello\r\nline2';
+    assert.deepEqual(helpers.getLineCharRange(sample, 0), { start: 0, end: 5 });
+    assert.deepEqual(helpers.getLineCharRange(sample, 1), { start: 7, end: 18 });
+    assert.deepEqual(helpers.getLineCharRange(sample, 2), { start: 20, end: 25 });
+    assert.deepEqual(helpers.getLineCharRange(sample, 10), { start: 20, end: 25 });
+  });
+});
+
+describe('client.js cross-session tab store isolation', () => {
+  it('generates distinct tab keys across sessions for colliding tab.id values and matches toolbar/body keys', () => {
+    const addrA = helpers.buildSessionFileAddress('sess-A', 'notes/old-1.md');
+    const addrB = helpers.buildSessionFileAddress('sess-B', 'notes/new-note.md');
+    const tabA = { id: 'tab-1', contentId: addrA };
+    const tabB = { id: 'tab-1', contentId: addrB };
+
+    const keyToolbarA = helpers.makeTabKey('sess-A', tabA);
+    const keyBodyA = helpers.makeTabKey('sess-A', tabA, addrA);
+    const keyToolbarB = helpers.makeTabKey('sess-B', tabB);
+    const keyBodyB = helpers.makeTabKey('sess-B', tabB, addrB);
+
+    assert.equal(keyToolbarA, keyBodyA);
+    assert.equal(keyToolbarB, keyBodyB);
+    assert.notEqual(keyBodyA, keyBodyB);
+    // Falls back cleanly when sessionId prop is omitted
+    assert.equal(helpers.makeTabKey(undefined, tabA), keyBodyA);
+  });
+
+  it('never leaks stale absolutePath when resourceAddress differs from loadedPath', () => {
+    const addrOld = helpers.buildSessionFileAddress('sess-A', 'notes/old.md');
+    const addrNew = helpers.buildSessionFileAddress('sess-B', 'notes/new.md');
+    const staleState = { loadedPath: addrOld, absolutePath: '/ws-a/notes/old.md' };
+
+    assert.equal(helpers.resolveDocumentPath(staleState, addrNew, 'notes/new.md'), 'notes/new.md');
+    assert.equal(helpers.resolveDocumentPath(staleState, addrOld, 'notes/old.md'), '/ws-a/notes/old.md');
+  });
+
+  it('isolates tab state, lifetime abort cleanup, and lastActiveNotePath per session', () => {
+    const store = helpers.createTabStore();
+    const acA1 = new AbortController();
+    const acB1 = new AbortController();
+
+    const addrA1 = helpers.buildSessionFileAddress('sess-A', 'notes/old-1.md');
+    const addrB1 = helpers.buildSessionFileAddress('sess-B', 'notes/new-1.md');
+    const keyA1 = helpers.makeTabKey('sess-A', { id: 'tab-1', contentId: addrA1 }, addrA1);
+    const keyB1 = helpers.makeTabKey('sess-B', { id: 'tab-1', contentId: addrB1 }, addrB1);
+
+    store.bindLifetime(keyA1, acA1.signal);
+    store.update(keyA1, {
+      loading: false,
+      loadedPath: addrA1,
+      absolutePath: '/ws-a/notes/old-1.md',
+      text: 'old note 1',
+      draft: 'old note 1 edited',
+    });
+
+    // Switching to Session B and opening a new note that also gets tab.id === "tab-1"
+    store.bindLifetime(keyB1, acB1.signal);
+    const freshB1 = store.get(keyB1);
+    assert.equal(freshB1.loading, true);
+    assert.equal(freshB1.loadedPath, null);
+    assert.equal(freshB1.absolutePath, null);
+    assert.equal(freshB1.draft, '');
+
+    // Session B has no lastActiveNotePath yet and must not inherit Session A's note
+    assert.equal(store.getLastActiveNotePath('sess-A'), '/ws-a/notes/old-1.md');
+    assert.equal(store.getLastActiveNotePath('sess-B'), null);
+
+    store.update(keyB1, {
+      loading: false,
+      loadedPath: addrB1,
+      absolutePath: '/ws-b/notes/new-1.md',
+      text: 'new note 1',
+      draft: 'new note 1',
+    });
+    assert.equal(store.getLastActiveNotePath('sess-B'), '/ws-b/notes/new-1.md');
+
+    // Closing Session B's tab-1 must clean up only Session B's entry and preserve Session A's draft
+    acB1.abort();
+    assert.equal(store.get(keyA1).draft, 'old note 1 edited');
+    assert.equal(store.get(keyB1).loadedPath, null);
+
+    store.dispose();
+  });
+});
