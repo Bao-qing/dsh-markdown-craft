@@ -1,16 +1,16 @@
 {
-  "name": "dsh-markdown-studio",
-  "version": "0.5.0",
-  "description": "Plugin-agnostic Read / Live / Source / Split Markdown studio for DeepSeek Harness: Notion-style block & table editing, GitHub-style safe HTML, content-aligned scroll sync, Quote-to-Chat, generic DSH plugin slot bridging, and turn-picker Save-to-Note.",
+  "name": "dsh-markdown-craft",
+  "version": "0.6.0",
+  "description": "Plugin-agnostic Read / Live / Source / Split Markdown workbench for DeepSeek Harness: Notion-style block & table editing, GitHub-style safe HTML with inline KaTeX/Markdown, large-document viewport virtualization & prerender settings, content-aligned scroll sync, Quote-to-Chat, generic DSH plugin slot bridging, and turn-picker Save-to-Note.",
   "author": "Bao-qing",
   "license": "MIT",
-  "homepage": "https://github.com/Bao-qing/dsh-markdown-studio#readme",
+  "homepage": "https://github.com/Bao-qing/dsh-markdown-craft#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Bao-qing/dsh-markdown-studio.git"
+    "url": "git+https://github.com/Bao-qing/dsh-markdown-craft.git"
   },
   "bugs": {
-    "url": "https://github.com/Bao-qing/dsh-markdown-studio/issues"
+    "url": "https://github.com/Bao-qing/dsh-markdown-craft/issues"
   },
   "type": "module",
   "keywords": [
@@ -39,6 +39,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "screenshots.json",
     "LICENSE",
     "README.md",
     "README.en.md",

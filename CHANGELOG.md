@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to `dsh-markdown-studio` are documented in this file.
+All notable changes to `dsh-markdown-craft` (formerly `dsh-markdown-studio`) are documented in this file.
+
+## [0.6.0] - 2026-12-01
+
+### Changed
+- **Renamed package & plugin** from `dsh-markdown-studio` to `dsh-markdown-craft` (viewer ID `dsh-markdown-craft/markdown`, HTTP API `/api/dsh-md-craft`, agent tool `md_craft_export_note`) to avoid npm/ecosystem naming collisions.
+
+### Added
+- **Large-Document Performance & Viewport Virtualization**: Shared `IntersectionObserver` viewport lazy mounting with measured-height placeholders, CSS `content-visibility: auto` isolation, Read-mode contiguous prose coalescing, memoized `StudioBlockRow` with on-demand gutter SVG mounting, content-stable React keys, cached anchor-pair Split scroll sync with `rAF` throttling, async image decoding, and fence-scoped `data-chat-flow-kind` markers.
+- **Configurable Plugin Settings Panel (`plugins.bundle.config`)**: Native settings card in **Settings → Plugins → Markdown craft** with presets (**Low memory / Balanced / Heavy prerender**) and live sliders/switches for prerender overscan blocks, initial prerender counts, prefetch viewport margin, keep-mounted mode, virtualization threshold, Read prose coalescing cap, and Split preview debounce — backed by `.volatile()` Host `Config` and `GET / POST /api/dsh-md-craft/settings`.
+- **Inline KaTeX & Markdown Inside HTML Blocks / Tables**: `SafeHtmlBlock` now renders inline KaTeX formulas (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), inline Markdown, and safe allowlisted `text-align` inside HTML tables (`<td>`/`<th>`) and containers.
+- **Storefront Assets**: Added 256×256 raster icon (`docs/assets/icon-256.png`) and root `screenshots.json`.
 
 ## [0.5.0] - 2026-11-30
 

@@ -1,21 +1,21 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-markdown-studio',
+  id: 'dsh-markdown-craft',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
 
-    const PLUGIN_ID = 'dsh-markdown-studio';
-    const STUDIO_VIEWER_ID = 'dsh-markdown-studio/markdown';
+    const PLUGIN_ID = 'dsh-markdown-craft';
+    const STUDIO_VIEWER_ID = 'dsh-markdown-craft/markdown';
     const DOC_PREVIEW_TAB_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview';
     const BUILTIN_MARKDOWN_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/markdown';
-    const LOCALE_NS = 'markdownStudio';
-    const API_BASE = '/api/dsh-md-studio';
-    const MODE_PREF_KEY = 'dsh.markdown-studio.mode.v2';
-    const INTERACTIVE_PREF_KEY = 'dsh.markdown-studio.interactive.v1';
-    const SYNC_SCROLL_PREF_KEY = 'dsh.markdown-studio.syncScroll.v1';
-    const SPLIT_RATIO_PREF_KEY = 'dsh.markdown-studio.splitRatio.v1';
-    const SETTINGS_PREF_KEY = 'dsh.markdown-studio.perfSettings.v1';
-    const STYLE_ATTR = 'data-dsh-md-studio-style';
+    const LOCALE_NS = 'markdownCraft';
+    const API_BASE = '/api/dsh-md-craft';
+    const MODE_PREF_KEY = 'dsh.markdown-craft.mode.v2';
+    const INTERACTIVE_PREF_KEY = 'dsh.markdown-craft.interactive.v1';
+    const SYNC_SCROLL_PREF_KEY = 'dsh.markdown-craft.syncScroll.v1';
+    const SPLIT_RATIO_PREF_KEY = 'dsh.markdown-craft.splitRatio.v1';
+    const SETTINGS_PREF_KEY = 'dsh.markdown-craft.perfSettings.v1';
+    const STYLE_ATTR = 'data-dsh-md-craft-style';
     const EXTERNAL_THRESHOLD_CHARS = 1500;
 
     const LOCALES = {
@@ -200,7 +200,7 @@ window.__ModuleLoader__.load({
         cfgUnitMs: 'ms',
       },
       en: {
-        viewerLabel: 'Markdown studio',
+        viewerLabel: 'Markdown craft',
         modeRead: 'Read',
         modeLive: 'Live',
         modeSource: 'Source',
@@ -383,22 +383,22 @@ window.__ModuleLoader__.load({
 
     const STYLES = `
 /* ---------------------------------------------------------------------------
- * Header integration: when Markdown Studio is active, hide the file path
+ * Header integration: when Markdown Craft is active, hide the file path
  * (full path appears on tab hover) and move ONLY [data-dms-toolbar] to the
  * far left (order: -1; margin-right: auto). Every native control keeps its
  * exact default order (0) on the far right:
  *   [阅读 | 实时 | 源码 | 分屏] [✨]   <--->   Markdown 工坊  [↻]  [打开]  [📁]
  * ------------------------------------------------------------------------- */
-[data-document-preview="dsh-markdown-studio/markdown"] [data-textpreview-path] {
+[data-document-preview="dsh-markdown-craft/markdown"] [data-textpreview-path] {
   display: none !important;
 }
 
-[data-document-preview="dsh-markdown-studio/markdown"] [data-dms-toolbar] {
+[data-document-preview="dsh-markdown-craft/markdown"] [data-dms-toolbar] {
   order: -1;
   margin-right: auto;
 }
 
-[data-document-preview="dsh-markdown-studio/markdown"] [data-textpreview-body] {
+[data-document-preview="dsh-markdown-craft/markdown"] [data-textpreview-body] {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4363,7 +4363,7 @@ window.__ModuleLoader__.load({
     // -----------------------------------------------------------------------
     function apply(ctx) {
       const store = createTabStore();
-      ctx.effect(() => () => store.dispose(), 'dsh-markdown-studio: tab store cleanup');
+      ctx.effect(() => () => store.dispose(), 'dsh-markdown-craft: tab store cleanup');
       const overlayStore = createSimpleStore({
         exportModal: null, // { sessionId, messageId }
         tabTooltip: null, // { path, left, top }
@@ -4470,7 +4470,7 @@ window.__ModuleLoader__.load({
           }
           window.removeEventListener('storage', onStorage);
         };
-      }, 'dsh-markdown-studio: settings hydration & sync');
+      }, 'dsh-markdown-craft: settings hydration & sync');
 
       const ownTitleComponents = new Set();
 
@@ -4478,7 +4478,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(LOCALE_NS, {
         zh: LOCALES.zh,
         en: LOCALES.en,
-      }), 'dsh-markdown-studio: locales');
+      }), 'dsh-markdown-craft: locales');
 
       // Inject scoped stylesheet
       ctx.effect(() => {
@@ -4487,7 +4487,7 @@ window.__ModuleLoader__.load({
         styleEl.textContent = STYLES;
         document.head.appendChild(styleEl);
         return () => styleEl.remove();
-      }, 'dsh-markdown-studio: styles');
+      }, 'dsh-markdown-craft: styles');
 
       function findToolViewEntry(toolName) {
         const activeReader = ctx.slots.entriesOfSlot || ctx.slots.entries;
@@ -9857,7 +9857,7 @@ window.__ModuleLoader__.load({
           loading: 'renderer',
           wrap: false,
         });
-      }, 'dsh-markdown-studio: documentPreview metadata');
+      }, 'dsh-markdown-craft: documentPreview metadata');
 
       ctx.effect(() => {
         return ctx.slots.inject('sidebar.right.tab.document', () =>
@@ -9870,7 +9870,7 @@ window.__ModuleLoader__.load({
             MarkdownStudioBody,
           ),
         );
-      }, 'dsh-markdown-studio: documentPreview body');
+      }, 'dsh-markdown-craft: documentPreview body');
 
       ctx.effect(() => {
         return ctx.slots.inject('sidebar.right.tab.document.action', () =>
@@ -9883,7 +9883,7 @@ window.__ModuleLoader__.load({
             StudioToolbarAction,
           ),
         );
-      }, 'dsh-markdown-studio: documentPreview toolbar action');
+      }, 'dsh-markdown-craft: documentPreview toolbar action');
 
       ctx.effect(() => {
         return ctx.slots.inject('sidebar.right.pane.tab.title', () =>
@@ -9896,35 +9896,35 @@ window.__ModuleLoader__.load({
             TabTitleWithPathTooltip,
           ),
         );
-      }, 'dsh-markdown-studio: tab title path hover');
+      }, 'dsh-markdown-craft: tab title path hover');
 
       ctx.effect(() => {
         return ctx.slots.inject('conversation.chat.assistant-actions', () =>
           ctx.slots.register(
             {
               name: 'conversation.chat.assistant-actions',
-              id: 'markdown-studio-save-note',
+              id: 'markdown-craft-save-note',
               order: 25,
               locale: LOCALE_NS,
             },
             SaveTurnToNoteAction,
           ),
         );
-      }, 'dsh-markdown-studio: chat save-to-note action');
+      }, 'dsh-markdown-craft: chat save-to-note action');
 
       ctx.effect(() => {
         return ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register(
             {
               name: 'shell.overlay',
-              id: 'markdown-studio-overlay',
+              id: 'markdown-craft-overlay',
               order: 80,
               locale: LOCALE_NS,
             },
             StudioOverlayHost,
           ),
         );
-      }, 'dsh-markdown-studio: shell overlay');
+      }, 'dsh-markdown-craft: shell overlay');
 
       ctx.effect(() => {
         return ctx.slots.inject('plugins.bundle.config', () =>
@@ -9937,7 +9937,7 @@ window.__ModuleLoader__.load({
             StudioSettingsPanel,
           ),
         );
-      }, 'dsh-markdown-studio: plugin settings panel');
+      }, 'dsh-markdown-craft: plugin settings panel');
     }
 
     return {

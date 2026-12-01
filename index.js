@@ -1,10 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-export const name = 'dsh-markdown-studio';
+export const name = 'dsh-markdown-craft';
 export const inject = ['webServer', 'connection', 'fs'];
 
-const ROUTE_PREFIX = '/api/dsh-md-studio';
+const ROUTE_PREFIX = '/api/dsh-md-craft';
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 const DEFAULT_EXTERNAL_THRESHOLD = 1500;
@@ -82,7 +82,7 @@ const NON_CONTENT_BUILTIN_TOOLS = new Set([
   'plugin_manager', 'cordis_inspect_list', 'cordis_inspect_query', 'session_title_tools',
   'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
   'load_workspace_dependencies', 'import_chat', 'codex_subscription_preferences',
-  'md_studio_export_note',
+  'md_craft_export_note',
 ]);
 
 function isObj(v) {
@@ -1037,13 +1037,13 @@ export function apply(ctx, config) {
     return () => {
       disposeRoute();
     };
-  }, 'dsh-markdown-studio: http routes');
+  }, 'dsh-markdown-craft: http routes');
 
   // 2. Expose the shared turn-export operation to agents as well (one operation, two callers).
   ctx.inject(['tools'], (scope) => {
     ctx.effect(() => {
       return scope.tools.register({
-        name: 'md_studio_export_note',
+        name: 'md_craft_export_note',
         description:
           'Export an AI conversation turn (or full session) into a Markdown note that preserves interleaved prose, LaTeX, and plugin tool views via generic ```dsh-tool:<name> blocks. Large JSON payloads are automatically externalized to ./assets/dsh-tools/*.json and referenced with src="...".',
         parameters: {
@@ -1119,6 +1119,6 @@ export function apply(ctx, config) {
           });
         },
       });
-    }, 'dsh-markdown-studio: export tool');
+    }, 'dsh-markdown-craft: export tool');
   });
 }

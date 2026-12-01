@@ -1,4 +1,4 @@
 - insert:
-    - id: dsh-markdown-studio
-      name: 'dsh-markdown-studio'
+    - id: dsh-markdown-craft
+      name: 'dsh-markdown-craft'
       config: {}

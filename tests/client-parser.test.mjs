@@ -170,7 +170,7 @@ describe('client.js Markdown block parser', () => {
       '<!-- Replace the placeholder paths below once screenshots / GIFs are added under docs/assets/ -->',
       '<!-- ![Overview](./docs/assets/overview.png) -->',
       '',
-      '## Why `dsh-markdown-studio`?',
+      '## Why `dsh-markdown-craft`?',
       '',
       '<!--',
       'multi-line comment',

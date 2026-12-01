@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="./icon.svg" width="72" alt="dsh-markdown-studio icon">
+  <img src="./icon.svg" width="72" alt="dsh-markdown-craft icon">
 </p>
 
-<h1 align="center">dsh-markdown-studio</h1>
+<h1 align="center">dsh-markdown-craft</h1>
 
 <p align="center">
-  A zero-dependency, native <strong>Notion-like Read / Live / Source / Split</strong> Markdown note studio plugin for <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness (DSH)</a>.
+  A zero-dependency, native <strong>Notion-like Read / Live / Source / Split</strong> Markdown workbench plugin for <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness (DSH)</a>.
 </p>
 
 <p align="center">
@@ -20,9 +20,9 @@ Interface Overview
 
 ---
 
-## Why `dsh-markdown-studio`?
+## Why `dsh-markdown-craft`?
 
-DeepSeek Harness's native right sidebar only supports read-only paged previews for `.md` files. Without introducing iframes, build steps, or third-party plugin coupling, `dsh-markdown-studio` upgrades the right-sidebar `.md` / `.markdown` surface into a local-first Markdown note & AI co-writing workbench.
+DeepSeek Harness's native right sidebar only supports read-only paged previews for `.md` files. Without introducing iframes, build steps, or third-party plugin coupling, `dsh-markdown-craft` upgrades the right-sidebar `.md` / `.markdown` surface into a local-first Markdown note & AI co-writing workbench.
 
 ## Core Features
 
@@ -55,8 +55,9 @@ Block actions:
 - **Live Split Equation Editor (`$$...$$`)**: Real-time KaTeX preview above the LaTeX source editor.
 - **Visual YAML Frontmatter (`Page properties`)**: Edit key-value metadata and `tags` pills just like Notion's top properties (safely falls back to source for nested YAML).
 
-### 3. Safe README HTML Rendering
-- Parses common README HTML (`<p align="center">`, `<h1 align="center">`, local/remote `<img>`, relative file & `#heading` `<a>`, `<details>/<summary>`, `<table>`, `<kbd>`, `<sub>`/`<sup>`) via `DOMParser` into a strict allowlisted pure-React tree, while cleanly hiding HTML comments (rendered as a subtle editable pill in Live mode).
+### 3. Safe README HTML & Table Math Rendering
+- Parses common README / OCR HTML (`<p align="center">`, `<h1 align="center">`, local/remote `<img>`, relative file & `#heading` `<a>`, `<details>/<summary>`, `<table>`, `<kbd>`, `<sub>`/`<sup>`) via `DOMParser` into a strict allowlisted pure-React tree, supporting allowlisted `text-align` (`left` / `center` / `right`) and cleanly hiding HTML comments (rendered as a subtle editable pill in Live mode).
+- Text inside HTML table cells and safe HTML containers automatically renders inline KaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) and inline Markdown (bold, italic, strikethrough, inline code, links).
 - Local relative images load through DSH's authenticated file media route; relative links (such as `README.en.md`, `LICENSE`, `file.md#L38`) open directly in the right sidebar with source-line navigation; `#heading` anchors scroll smoothly; `<script>`, `<iframe>`, `<style>`, and all `on*` event attributes are stripped completely.
 
 ---
@@ -89,7 +90,7 @@ Plugin support: works with any plugin that enhances chat output (example below f
   - Quote whole blocks, tables, or `dsh-tool:*` cards directly into DSH's composer as native atomic quote cards with `@path Lstart-Lend` line anchors (clicking line citations in chat also jumps and highlights the target line across all four modes).
 - **Turn-Picker `Save to note`**:
   - Click the save-to-note icon on any finalized AI reply to open the turn picker—freely select full turns, individual AI replies, plugin tool views, or your own prompts to create or append to a `.md` note (large tool payloads automatically externalize to `./assets/dsh-tools/*.json`).
-  - Also exposes the shared `md_studio_export_note` agent tool.
+  - Also exposes the shared `md_craft_export_note` agent tool.
 
 ---
 
@@ -99,6 +100,12 @@ Chat integration:
 
 ---
 
+### 6. Large-Document Virtualization & Prerender Settings
+- Built for long documents with hundreds of blocks, dense KaTeX equations, and embedded images (such as PDF/OCR exports):
+  - Shared `IntersectionObserver` viewport lazy mounting + CSS `content-visibility: auto` isolation, Read-mode contiguous prose coalescing, memoized `StudioBlockRow` with on-demand gutter SVGs, content-stable React keys, cached anchor-pair Split scroll sync with `rAF` throttling, and fence-scoped `data-chat-flow-kind` markers.
+- Open **Settings → Plugins → Installed → Markdown craft** to tune the **Rendering & prerender performance** card live:
+  - Switch between **Low memory / Balanced / Heavy prerender** presets or adjust scroll overscan blocks, initial prerender counts, prefetch viewport margin, keep-mounted toggle, virtualization threshold, Read group cap, and Split debounce delay (applied immediately and persisted via `.volatile()` Host config without restarting the plugin).
+
 ## Requirements
 
 - **DeepSeek Harness**: `>= 0.2.2-rc.3`
@@ -106,14 +113,17 @@ Chat integration:
 
 ## Installation
 
-### From npm
-In DeepSeek Harness, open **Settings → Plugins → Add plugin** and enter `dsh-markdown-studio`.
+### From GitHub
+In DeepSeek Harness, open **Settings → Plugins → Add plugin** and enter the repository URL (or a Release `.tgz` URL):
+```text
+git+https://github.com/Bao-qing/dsh-markdown-craft.git
+```
 
 ### From a local directory
 ```bash
-git clone https://github.com/Bao-qing/dsh-markdown-studio.git dsh-markdown-studio
+git clone https://github.com/Bao-qing/dsh-markdown-craft.git dsh-markdown-craft
 ```
-In DeepSeek Harness, open **Settings → Plugins → Add plugin** and select the cloned `dsh-markdown-studio` directory.
+In DeepSeek Harness, open **Settings → Plugins → Add plugin** and select the cloned `dsh-markdown-craft` directory.
 
 ## Generic `dsh-tool:<name>` Syntax
 

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./icon.svg" width="72" alt="dsh-markdown-studio 图标">
+  <img src="./icon.svg" width="72" alt="dsh-markdown-craft 图标">
 </p>
 
-<h1 align="center">dsh-markdown-studio</h1>
+<h1 align="center">dsh-markdown-craft</h1>
 
 <p align="center">
   为 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness (DSH)</a> 打造的零依赖、原生 <strong>类 Notion 阅读 / 实时 / 源码 / 分屏</strong> Markdown 笔记工坊插件。
@@ -20,9 +20,9 @@
 
 ---
 
-## 为什么做 `dsh-markdown-studio`？
+## 为什么做 `dsh-markdown-craft`？
 
-DSH 原生右侧栏文档只支持预览，但 `.md` 文件默认仅支持只读分页查看。`dsh-markdown-studio` 在不引入 iframe、不依赖构建打包、不依赖第三方插件的前提下，把右侧栏 `.md` / `.markdown` 视图升级为本地优先（Local-first）的 Markdown 笔记与 AI 协创工作台。
+DSH 原生右侧栏文档只支持预览，但 `.md` 文件默认仅支持只读分页查看。`dsh-markdown-craft` 在不引入 iframe、不依赖构建打包、不依赖第三方插件的前提下，把右侧栏 `.md` / `.markdown` 视图升级为本地优先（Local-first）的 Markdown 笔记与 AI 协创工作台。
 
 ## 核心特性
 
@@ -55,8 +55,9 @@ DSH 原生右侧栏文档只支持预览，但 `.md` 文件默认仅支持只读
 - **数学公式块 `$$...$$` 实时对照编辑**：上方实时 KaTeX 渲染，下方编写 LaTeX 源码。
 - **YAML Frontmatter 文档属性卡**：像 Notion 顶部属性区一样可视化编辑键值与 `tags` 标签胶囊（复杂嵌套 YAML 自动安全降级为源码编辑）。
 
-### 3. README 安全 HTML 渲染
-- 通过 `DOMParser` 解析为严格白名单纯 React 节点树，安全渲染 `<p align="center">`、`<h1 align="center">`、本地/远程 `<img>`、相对文件与 `#标题` 锚点 `<a>`、`<details><summary>`、`<table>`、`<kbd>`、`<sub>`/`<sup>` 等常见 README HTML，并规范隐藏 HTML 注释（实时模式下以低调可编辑胶囊呈现）。
+### 3. README 安全 HTML 与表格公式渲染
+- 通过 `DOMParser` 解析为严格白名单纯 React 节点树，安全渲染 `<p align="center">`、`<h1 align="center">`、本地/远程 `<img>`、相对文件与 `#标题` 锚点 `<a>`、`<details><summary>`、`<table>`、`<kbd>`、`<sub>`/`<sup>` 等常见 README / OCR HTML，并支持白名单 `text-align`（`left` / `center` / `right`）与规范隐藏 HTML 注释（实时模式下以低调可编辑胶囊呈现）。
+- HTML 表格单元格与安全 HTML 容器内的文本自动支持行内 KaTeX 公式（`$...$`、`$$...$$`、`\(...\)`、`\[...\]`）与行内 Markdown（粗体、斜体、删除线、行内代码、链接）。
 - 本地相对路径图片自动经 DSH 认证文件接口加载；相对链接（如 `README.en.md`、`LICENSE`、`file.md#L38`）点击直接在右侧栏打开并支持行号定位；`#锚点` 平滑滚动到对应标题；彻底剥离 `<script>`、`<iframe>`、`<style>` 及所有 `on*` 事件属性。
 
 ---
@@ -89,7 +90,7 @@ HTML 渲染：
   - 支持从块菜单、编辑态划词条、表格顶条或 `dsh-tool:*` 卡片一键以 DSH 原生原子引用卡片插入输入框，并携带 `@路径 L起-L止` 精准行号定位（点击对话中的行号引用也可在四种模式下精准跳转高亮）。
 - **按轮次「存为笔记」**：
   - 点击每条已完成 AI 回复底部的存笔记图标，弹出对话轮选择器——可按轮次、单条 AI 回复、插件工具视图或你自己的提问自由勾选，新建或追加到指定 `.md` 笔记（超长工具数据自动外置为 `./assets/dsh-tools/*.json`）；
-  - 同时暴露同源 Agent 工具 `md_studio_export_note`。
+  - 同时暴露同源 Agent 工具 `md_craft_export_note`。
 
 ---
 
@@ -99,6 +100,12 @@ HTML 渲染：
 
 ---
 
+### 6. 长文档虚拟化与可调预渲染设置
+- 针对包含数百个段落、密集 KaTeX 公式与多张图片的超长文档（如 PDF/OCR 导出笔记）：
+  - 启用基于单个共享 `IntersectionObserver` 的视口懒挂载 + CSS `content-visibility: auto` 隔离、Read 模式连续正文合并、`React.memo` 块行与按需挂载 gutter SVG、内容稳定 key、以及 Split 同步滚动锚点缓存 + `rAF` 节流。
+- 在 **设置 → 插件 → 已安装 → Markdown 工坊** 详情页内提供「**渲染与预渲染性能**」设置卡片：
+  - 支持一键切换 **省内存极速 / 均衡 / 多预渲染丝滑** 预设，并实时调节滚动前后预渲染块数、首屏预渲染数、提前预加载像素距离、滚过保持渲染（不回收）、懒挂载阈值、阅读合并上限与分屏防抖延迟（修改实时生效并通过 `.volatile()` 配置持久化，无需重启插件）。
+
 ## 环境要求
 
 - **DeepSeek Harness**：`>= 0.2.2-rc.3`
@@ -106,14 +113,17 @@ HTML 渲染：
 
 ## 安装方式
 
-### 通过 npm 安装
-在 DeepSeek Harness 中打开 **设置 → 插件 → 添加插件**，输入 `dsh-markdown-studio` 即可安装启用。
+### 通过 GitHub 安装
+在 DeepSeek Harness 中打开 **设置 → 插件 → 添加插件**，输入仓库地址或 Release 预构建包地址即可安装启用：
+```text
+git+https://github.com/Bao-qing/dsh-markdown-craft.git
+```
 
 ### 通过本地目录安装
 ```bash
-git clone https://github.com/Bao-qing/dsh-markdown-studio.git dsh-markdown-studio
+git clone https://github.com/Bao-qing/dsh-markdown-craft.git dsh-markdown-craft
 ```
-在 DeepSeek Harness 中打开 **设置 → 插件 → 添加插件**，选择克隆下来的 `dsh-markdown-studio` 本地目录。
+在 DeepSeek Harness 中打开 **设置 → 插件 → 添加插件**，选择克隆下来的 `dsh-markdown-craft` 本地目录。
 
 ## 通用 `dsh-tool:<工具名>` 语法
 

@@ -120,7 +120,7 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
     const rawBody = body === undefined ? '' : JSON.stringify(body);
     const req = Readable.from(rawBody ? [Buffer.from(rawBody, 'utf8')] : []);
     req.method = method;
-    req.url = `/api/dsh-md-studio${subPath}`;
+    req.url = `/api/dsh-md-craft${subPath}`;
     req.headers = headers;
 
     let statusCode = 200;
@@ -148,7 +148,7 @@ describe('index.js Host plugin routes & agent tool', () => {
   let outsideFile;
 
   before(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-md-studio-test-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-md-craft-test-'));
     outsideFile = path.join(os.tmpdir(), `outside-${Date.now()}.md`);
     await writeFile(outsideFile, '# Secret\n', 'utf8');
   });
@@ -249,7 +249,7 @@ describe('index.js Host plugin routes & agent tool', () => {
 
     // Also verify the shared agent tool path
     const tool = getTool();
-    assert.ok(tool && tool.name === 'md_studio_export_note');
+    assert.ok(tool && tool.name === 'md_craft_export_note');
     const toolOut = await tool.execute(
       { sessionId: 'sess-demo', exportAll: true, targetPath: 'notes/from-tool.md' },
       { agent: { id: 'sess-demo' } },
@@ -273,7 +273,7 @@ describe('index.js Host plugin routes & agent tool', () => {
 
     const { callApi } = createMockContext(tmpDir, [], {
       config: mockConfig,
-      fiberEntry: { id: 'dsh-markdown-studio' },
+      fiberEntry: { id: 'dsh-markdown-craft' },
       configEditor: {
         async edit(_entry, updater) {
           savedEntryConfig = updater(savedEntryConfig);

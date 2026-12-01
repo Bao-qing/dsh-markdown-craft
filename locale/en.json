@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Markdown studio",
-    "description": "Upgrades the right sidebar Markdown viewer into a Read / Live / Source / Split studio with Notion-style block editing (drag handles, slash commands, visual GFM tables, live equation preview, page properties), GitHub-style safe HTML rendering, content-aligned bidirectional scroll sync, Quote-to-Chat actions, plugin-agnostic DSH slot rendering (mirroring chat fences and generic ```dsh-tool:<name> tool views with inline or external src JSON), and a turn-picker Save to note modal."
+    "title": "Markdown craft",
+    "description": "Upgrades the right sidebar Markdown viewer into a Read / Live / Source / Split workbench with Notion-style block editing (drag handles, slash commands, visual GFM tables, live equation preview, page properties), GitHub-style safe HTML with inline KaTeX/Markdown rendering, large-document viewport lazy mounting with configurable prerender settings, content-aligned bidirectional scroll sync, Quote-to-Chat actions, plugin-agnostic DSH slot rendering, and a turn-picker Save to note modal."
   }
 }
