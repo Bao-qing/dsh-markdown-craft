@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 import { apply } from '../index.js';
 
-function createMockContext(workspaceDir, sessionEvents = []) {
+function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
   let routeHandler = null;
   let registeredTool = null;
   const versions = new Map();
@@ -86,10 +86,12 @@ function createMockContext(workspaceDir, sessionEvents = []) {
         return () => { registeredTool = null; };
       },
     },
+    ...(options.configEditor ? { configEditor: options.configEditor } : {}),
   };
 
   const ctx = {
     fs: fsService,
+    ...(options.fiberEntry ? { fiber: { entry: options.fiberEntry } } : {}),
     connection: {
       requestRejection({ headers }) {
         return headers['x-reject'] ? 401 : undefined;
@@ -112,7 +114,7 @@ function createMockContext(workspaceDir, sessionEvents = []) {
     },
   };
 
-  apply(ctx);
+  apply(ctx, options.config);
 
   async function callApi(method, subPath, body, headers = {}) {
     const rawBody = body === undefined ? '' : JSON.stringify(body);
@@ -254,5 +256,48 @@ describe('index.js Host plugin routes & agent tool', () => {
     );
     assert.equal(toolOut.ok, true);
     assert.equal(toolOut.exportedTools, 1);
+  });
+
+  it('reads, clamps, and persists plugin performance settings via /settings', async () => {
+    let savedEntryConfig = { existingFlag: true };
+    const volatileStore = {
+      overscanBlocks: 12,
+      initialLiveBlocks: 32,
+      keepMounted: false,
+    };
+    const mockConfig = {
+      overscanBlocks: { get: () => volatileStore.overscanBlocks },
+      initialLiveBlocks: { get: () => volatileStore.initialLiveBlocks },
+      keepMounted: { get: () => volatileStore.keepMounted },
+    };
+
+    const { callApi } = createMockContext(tmpDir, [], {
+      config: mockConfig,
+      fiberEntry: { id: 'dsh-markdown-studio' },
+      configEditor: {
+        async edit(_entry, updater) {
+          savedEntryConfig = updater(savedEntryConfig);
+          volatileStore.overscanBlocks = savedEntryConfig.overscanBlocks;
+          volatileStore.initialLiveBlocks = savedEntryConfig.initialLiveBlocks;
+          volatileStore.keepMounted = savedEntryConfig.keepMounted;
+        },
+      },
+    });
+
+    const getRes = await callApi('GET', '/settings');
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.json.canPersist, true);
+    assert.equal(getRes.json.settings.overscanBlocks, 12);
+
+    const postRes = await callApi('POST', '/settings', {
+      settings: { overscanBlocks: 40, initialLiveBlocks: 999, keepMounted: true },
+    });
+    assert.equal(postRes.status, 200);
+    assert.equal(postRes.json.persisted, true);
+    assert.equal(postRes.json.settings.overscanBlocks, 40);
+    assert.equal(postRes.json.settings.initialLiveBlocks, 200); // clamped to max
+    assert.equal(postRes.json.settings.keepMounted, true);
+    assert.equal(savedEntryConfig.existingFlag, true);
+    assert.equal(savedEntryConfig.overscanBlocks, 40);
   });
 });

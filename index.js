@@ -9,6 +9,66 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 const DEFAULT_EXTERNAL_THRESHOLD = 1500;
 
+export const DEFAULT_STUDIO_SETTINGS = Object.freeze({
+  virtualizeEnabled: true,
+  virtualizeThreshold: 48,
+  initialLiveBlocks: 32,
+  initialReadGroups: 14,
+  overscanBlocks: 12,
+  overscanPx: 900,
+  keepMounted: false,
+  coalesceReadProse: true,
+  readGroupMaxBlocks: 12,
+  splitDebounceMs: 450,
+});
+
+function clampInt(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+export function normalizeStudioSettings(input, base = DEFAULT_STUDIO_SETTINGS) {
+  const src = isObj(input) ? input : {};
+  const fb = isObj(base) ? base : DEFAULT_STUDIO_SETTINGS;
+  return {
+    virtualizeEnabled: typeof src.virtualizeEnabled === 'boolean' ? src.virtualizeEnabled : Boolean(fb.virtualizeEnabled),
+    virtualizeThreshold: clampInt(src.virtualizeThreshold, 16, 500, fb.virtualizeThreshold),
+    initialLiveBlocks: clampInt(src.initialLiveBlocks, 8, 200, fb.initialLiveBlocks),
+    initialReadGroups: clampInt(src.initialReadGroups, 4, 100, fb.initialReadGroups),
+    overscanBlocks: clampInt(src.overscanBlocks, 2, 80, fb.overscanBlocks),
+    overscanPx: clampInt(src.overscanPx, 200, 4000, fb.overscanPx),
+    keepMounted: typeof src.keepMounted === 'boolean' ? src.keepMounted : Boolean(fb.keepMounted),
+    coalesceReadProse: typeof src.coalesceReadProse === 'boolean' ? src.coalesceReadProse : Boolean(fb.coalesceReadProse),
+    readGroupMaxBlocks: clampInt(src.readGroupMaxBlocks, 2, 40, fb.readGroupMaxBlocks),
+    splitDebounceMs: clampInt(src.splitDebounceMs, 100, 1500, fb.splitDebounceMs),
+  };
+}
+
+let Schema = null;
+try {
+  const mod = await import('@deepseek-ai/schemastery');
+  const z = mod?.default ?? mod;
+  if (z && typeof z.object === 'function' && typeof z.boolean().volatile === 'function') {
+    Schema = z;
+  }
+} catch {
+  Schema = null;
+}
+
+export const Config = Schema === null ? undefined : Schema.object({
+  virtualizeEnabled: Schema.boolean().default(DEFAULT_STUDIO_SETTINGS.virtualizeEnabled).volatile(),
+  virtualizeThreshold: Schema.natural().min(16).max(500).default(DEFAULT_STUDIO_SETTINGS.virtualizeThreshold).volatile(),
+  initialLiveBlocks: Schema.natural().min(8).max(200).default(DEFAULT_STUDIO_SETTINGS.initialLiveBlocks).volatile(),
+  initialReadGroups: Schema.natural().min(4).max(100).default(DEFAULT_STUDIO_SETTINGS.initialReadGroups).volatile(),
+  overscanBlocks: Schema.natural().min(2).max(80).default(DEFAULT_STUDIO_SETTINGS.overscanBlocks).volatile(),
+  overscanPx: Schema.natural().min(200).max(4000).default(DEFAULT_STUDIO_SETTINGS.overscanPx).volatile(),
+  keepMounted: Schema.boolean().default(DEFAULT_STUDIO_SETTINGS.keepMounted).volatile(),
+  coalesceReadProse: Schema.boolean().default(DEFAULT_STUDIO_SETTINGS.coalesceReadProse).volatile(),
+  readGroupMaxBlocks: Schema.natural().min(2).max(40).default(DEFAULT_STUDIO_SETTINGS.readGroupMaxBlocks).volatile(),
+  splitDebounceMs: Schema.natural().min(100).max(1500).default(DEFAULT_STUDIO_SETTINGS.splitDebounceMs).volatile(),
+});
+
 // Built-in workspace/control tools that are not visual content cards when exporting without an explicit tool allowlist
 const NON_CONTENT_BUILTIN_TOOLS = new Set([
   'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'read_image',
@@ -127,7 +187,52 @@ function toWorkspaceRelPath(baseCwd, absPath) {
   return absPath;
 }
 
-export function apply(ctx) {
+export function apply(ctx, config) {
+  function readConfigField(key) {
+    if (!config || !(key in config)) return undefined;
+    const raw = config[key];
+    return raw && typeof raw.get === 'function' ? raw.get() : raw;
+  }
+
+  let runtimeSettings = normalizeStudioSettings({
+    virtualizeEnabled: readConfigField('virtualizeEnabled'),
+    virtualizeThreshold: readConfigField('virtualizeThreshold'),
+    initialLiveBlocks: readConfigField('initialLiveBlocks'),
+    initialReadGroups: readConfigField('initialReadGroups'),
+    overscanBlocks: readConfigField('overscanBlocks'),
+    overscanPx: readConfigField('overscanPx'),
+    keepMounted: readConfigField('keepMounted'),
+    coalesceReadProse: readConfigField('coalesceReadProse'),
+    readGroupMaxBlocks: readConfigField('readGroupMaxBlocks'),
+    splitDebounceMs: readConfigField('splitDebounceMs'),
+  });
+
+  function readCurrentSettings() {
+    const liveVolatile = {};
+    for (const key of Object.keys(DEFAULT_STUDIO_SETTINGS)) {
+      const raw = config && key in config ? config[key] : undefined;
+      if (raw && typeof raw.get === 'function') {
+        liveVolatile[key] = raw.get();
+      }
+    }
+    return normalizeStudioSettings(liveVolatile, runtimeSettings);
+  }
+
+  async function saveSettings(patch) {
+    const next = normalizeStudioSettings(patch, readCurrentSettings());
+    runtimeSettings = next;
+    const entry = ctx.fiber?.entry;
+    const editor = ctx.get('configEditor');
+    if (entry !== undefined && editor && typeof editor.edit === 'function') {
+      await editor.edit(entry, (current) => ({
+        ...(isObj(current) ? current : {}),
+        ...next,
+      }));
+      return { ok: true, settings: readCurrentSettings(), persisted: true };
+    }
+    return { ok: true, settings: next, persisted: false };
+  }
+
   function resolveSessionCwd(sessionId) {
     const sessions = ctx.get('sessions');
     const wd = ctx.get('workingDirectory');
@@ -895,6 +1000,25 @@ export function apply(ctx) {
           if (subPath === '/export-turn' && method === 'POST') {
             const body = await readJsonBody(req);
             const result = await exportTurnToNote(body);
+            sendJson(res, 200, result);
+            return;
+          }
+
+          if (subPath === '/settings' && method === 'GET') {
+            const canPersist = Boolean(ctx.fiber?.entry !== undefined && ctx.get('configEditor'));
+            sendJson(res, 200, {
+              ok: true,
+              settings: readCurrentSettings(),
+              defaults: DEFAULT_STUDIO_SETTINGS,
+              canPersist,
+            });
+            return;
+          }
+
+          if (subPath === '/settings' && method === 'POST') {
+            const body = await readJsonBody(req);
+            const patch = isObj(body.settings) ? body.settings : body;
+            const result = await saveSettings(patch);
             sendJson(res, 200, result);
             return;
           }

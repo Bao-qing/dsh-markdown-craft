@@ -44,6 +44,9 @@ function loadPureClientHelpers() {
       resolveDocumentPath,
       countLinesFast,
       estimateBlockHeight,
+      DEFAULT_STUDIO_SETTINGS,
+      STUDIO_SETTING_PRESETS,
+      normalizeStudioSettings,
       coalesceReadBlocks,
       assignStableBlockKeys,
       createTabStore,
@@ -449,5 +452,39 @@ describe('client.js large-document performance helpers', () => {
     assert.equal(helpers.countLinesFast('single'), 1);
     assert.equal(helpers.countLinesFast('a\nb\nc'), 3);
     assert.match(clientSource, /const attachChatFlowMarker = Boolean\(interactive && subkind === 'fence'\);/);
+  });
+
+  it('normalizes and clamps plugin performance settings and honors readGroupMaxBlocks', () => {
+    const normalized = helpers.normalizeStudioSettings({
+      overscanBlocks: 999,
+      initialLiveBlocks: 1,
+      initialReadGroups: 'not-a-number',
+      overscanPx: 50000,
+      keepMounted: true,
+      virtualizeEnabled: false,
+      readGroupMaxBlocks: 4,
+      splitDebounceMs: 50,
+    });
+    assert.equal(normalized.overscanBlocks, 80);
+    assert.equal(normalized.initialLiveBlocks, 8);
+    assert.equal(normalized.initialReadGroups, helpers.DEFAULT_STUDIO_SETTINGS.initialReadGroups);
+    assert.equal(normalized.overscanPx, 4000);
+    assert.equal(normalized.keepMounted, true);
+    assert.equal(normalized.virtualizeEnabled, false);
+    assert.equal(normalized.readGroupMaxBlocks, 4);
+    assert.equal(normalized.splitDebounceMs, 100);
+
+    // Preset sanity & Read coalescing maxBlocks option
+    assert.equal(helpers.STUDIO_SETTING_PRESETS.smooth.keepMounted, true);
+    assert.ok(helpers.STUDIO_SETTING_PRESETS.smooth.overscanBlocks > helpers.STUDIO_SETTING_PRESETS.balanced.overscanBlocks);
+
+    const blocks = helpers.parseMarkdownBlocks(
+      Array.from({ length: 12 }, (_, i) => `P${i}`).join('\n\n'),
+      new Set(),
+      true,
+    );
+    const groupedBy4 = helpers.coalesceReadBlocks(blocks, true, { maxBlocks: 4 });
+    assert.equal(groupedBy4.length, 3);
+    assert.match(clientSource, /plugins\.bundle\.config/);
   });
 });

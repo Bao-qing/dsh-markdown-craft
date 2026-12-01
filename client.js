@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     const INTERACTIVE_PREF_KEY = 'dsh.markdown-studio.interactive.v1';
     const SYNC_SCROLL_PREF_KEY = 'dsh.markdown-studio.syncScroll.v1';
     const SPLIT_RATIO_PREF_KEY = 'dsh.markdown-studio.splitRatio.v1';
+    const SETTINGS_PREF_KEY = 'dsh.markdown-studio.perfSettings.v1';
     const STYLE_ATTR = 'data-dsh-md-studio-style';
     const EXTERNAL_THRESHOLD_CHARS = 1500;
 
@@ -160,6 +161,43 @@ window.__ModuleLoader__.load({
         quoteAssetLabel: '外部资源',
         returnToChat: '查看对话',
         resizeSplitHint: '拖动调整分屏比例，双击恢复 50/50',
+        cfgTitle: '渲染与预渲染性能',
+        cfgDesc: '调节长文档（大量公式、图片、表格）的视口预渲染数量与懒挂载策略，所有修改实时生效。',
+        cfgReset: '恢复默认',
+        cfgStatusSaved: '已同步到配置',
+        cfgStatusSaving: '正在保存…',
+        cfgStatusLocal: '已实时生效（本地）',
+        cfgStatusError: '配置同步失败，当前仅本地生效',
+        cfgPresetLabel: '快速预设',
+        cfgPresetEco: '省内存极速',
+        cfgPresetBalanced: '均衡（默认）',
+        cfgPresetSmooth: '多预渲染丝滑',
+        cfgGroupPrerender: '预渲染与滚动缓冲',
+        cfgGroupVirtualize: '虚拟化与渲染调优',
+        cfgOverscanBlocks: '滚动前后预渲染块数',
+        cfgOverscanBlocksDesc: '视口上下额外提前预渲染并保留的块数，增大可减少快速拖动滚动条时的白块。',
+        cfgInitialLiveBlocks: '实时 / 分屏首屏预渲染块数',
+        cfgInitialLiveBlocksDesc: '打开长文档进入实时或分屏模式时，首屏立即预渲染的块数。',
+        cfgInitialReadGroups: '阅读模式首屏预渲染组数',
+        cfgInitialReadGroupsDesc: '打开长文档进入阅读模式时，首屏立即预渲染的合并正文组数。',
+        cfgOverscanPx: '视口外提前预加载距离',
+        cfgOverscanPxDesc: '距离可视区多少像素时提前触发块挂载（IntersectionObserver rootMargin）。',
+        cfgKeepMounted: '滚过内容保持已渲染（不回收）',
+        cfgKeepMountedDesc: '开启后已滚动渲染过的块不再卸载，往回滚零闪烁；会占用更多内存。',
+        cfgVirtualizeEnabled: '启用长文档视口懒挂载',
+        cfgVirtualizeEnabledDesc: '仅挂载视口及预渲染缓冲区内的块，大幅降低超长文档与密集 KaTeX 公式的卡顿。',
+        cfgVirtualizeThreshold: '启用懒挂载的块数阈值',
+        cfgVirtualizeThresholdDesc: '文档块数超过该阈值时才启用视口懒挂载，短文档直接全量渲染。',
+        cfgCoalesceReadProse: '阅读模式合并连续正文',
+        cfgCoalesceReadProseDesc: '将相邻段落、标题和公式合并为一组渲染，显著减少 Markdown 渲染器实例数。',
+        cfgReadGroupMaxBlocks: '阅读合并单组上限',
+        cfgReadGroupMaxBlocksDesc: '阅读模式下每个合并正文组最多包含的原始块数。',
+        cfgSplitDebounceMs: '分屏预览防抖延迟',
+        cfgSplitDebounceMsDesc: '分屏左侧编辑源码后，等待多少毫秒再刷新右侧预览。',
+        cfgUnitBlocks: '块',
+        cfgUnitGroups: '组',
+        cfgUnitPx: 'px',
+        cfgUnitMs: 'ms',
       },
       en: {
         viewerLabel: 'Markdown studio',
@@ -303,6 +341,43 @@ window.__ModuleLoader__.load({
         quoteAssetLabel: 'External asset',
         returnToChat: 'Show chat',
         resizeSplitHint: 'Drag to resize split, double-click to reset 50/50',
+        cfgTitle: 'Rendering & prerender performance',
+        cfgDesc: 'Tune viewport prerender counts and lazy-mounting behavior for long documents with heavy math, images, or tables. Changes apply immediately.',
+        cfgReset: 'Reset defaults',
+        cfgStatusSaved: 'Synced to profile',
+        cfgStatusSaving: 'Saving…',
+        cfgStatusLocal: 'Applied locally',
+        cfgStatusError: 'Profile sync failed; applied locally',
+        cfgPresetLabel: 'Quick presets',
+        cfgPresetEco: 'Low memory',
+        cfgPresetBalanced: 'Balanced (default)',
+        cfgPresetSmooth: 'Heavy prerender',
+        cfgGroupPrerender: 'Prerendering & scroll buffer',
+        cfgGroupVirtualize: 'Virtualization & rendering',
+        cfgOverscanBlocks: 'Scroll prerender overscan',
+        cfgOverscanBlocksDesc: 'Extra blocks prerendered and kept mounted above and below the viewport. Higher values reduce blank flashes during fast scrolling.',
+        cfgInitialLiveBlocks: 'Initial prerender blocks (Live / Split)',
+        cfgInitialLiveBlocksDesc: 'Number of blocks rendered immediately when opening a long document in Live or Split mode.',
+        cfgInitialReadGroups: 'Initial prerender groups (Read)',
+        cfgInitialReadGroupsDesc: 'Number of coalesced prose groups rendered immediately when opening a long document in Read mode.',
+        cfgOverscanPx: 'Prefetch viewport margin',
+        cfgOverscanPxDesc: 'Distance outside the visible scrollport at which upcoming blocks begin mounting (IntersectionObserver rootMargin).',
+        cfgKeepMounted: 'Keep scrolled blocks mounted',
+        cfgKeepMountedDesc: 'Once a block has been rendered, keep it mounted instead of recycling it when scrolled away. Eliminates scroll-back flashes at higher memory cost.',
+        cfgVirtualizeEnabled: 'Enable viewport lazy mounting',
+        cfgVirtualizeEnabledDesc: 'Mount only blocks inside the viewport and prerender buffer to keep large math-heavy documents smooth.',
+        cfgVirtualizeThreshold: 'Lazy-mount block threshold',
+        cfgVirtualizeThresholdDesc: 'Only enable viewport lazy mounting when a document exceeds this many blocks; shorter notes render in full.',
+        cfgCoalesceReadProse: 'Coalesce prose in Read mode',
+        cfgCoalesceReadProseDesc: 'Merge adjacent headings, paragraphs, and equations in Read mode to reduce Markdown renderer instances.',
+        cfgReadGroupMaxBlocks: 'Max blocks per Read group',
+        cfgReadGroupMaxBlocksDesc: 'Maximum original blocks combined into one coalesced Read prose group.',
+        cfgSplitDebounceMs: 'Split preview debounce',
+        cfgSplitDebounceMsDesc: 'Delay before updating the Split preview pane after typing in the source editor.',
+        cfgUnitBlocks: 'blocks',
+        cfgUnitGroups: 'groups',
+        cfgUnitPx: 'px',
+        cfgUnitMs: 'ms',
       },
     };
 
@@ -2466,6 +2541,236 @@ window.__ModuleLoader__.load({
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Plugin Settings Panel (plugins.bundle.config)
+ * ------------------------------------------------------------------------- */
+.dms-cfg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--dsw-radius-lg, 12px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-module-platform));
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+.dms-cfg-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dms-cfg-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dms-cfg-desc {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dms-cfg-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dms-cfg-status {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dms-cfg-status[data-tone="error"] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dms-cfg-status[data-tone="ok"] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.dms-cfg-presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.dms-cfg-preset-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+  margin-right: 2px;
+}
+
+.dms-cfg-preset-btn {
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.dms-cfg-preset-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dms-cfg-preset-btn[data-active="true"] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dms-cfg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dms-cfg-section-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dms-cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.2%, transparent);
+  transition: opacity 0.14s;
+}
+
+.dms-cfg-row[data-disabled="true"] {
+  opacity: 0.48;
+}
+
+.dms-cfg-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.dms-cfg-row-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dms-cfg-row-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dms-cfg-row-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.dms-cfg-range {
+  width: 120px;
+  accent-color: var(--dsw-alias-state-business-primary);
+  cursor: pointer;
+}
+
+.dms-cfg-num {
+  width: 66px;
+  height: 28px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-sm, 6px);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dms-cfg-num:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.dms-cfg-unit {
+  min-width: 28px;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dms-cfg-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.35));
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+  box-sizing: border-box;
+}
+
+.dms-cfg-switch[aria-checked="true"] {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.dms-cfg-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transform: translateX(0);
+  transition: transform 0.16s ease;
+}
+
+.dms-cfg-switch[aria-checked="true"] .dms-cfg-switch-thumb {
+  transform: translateX(16px);
+}
+
+@media (max-width: 600px) {
+  .dms-cfg-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .dms-cfg-row-ctrl {
+    justify-content: flex-end;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dms-modal-backdrop::after,
   .dms-modal,
@@ -3575,17 +3880,81 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const DEFAULT_STUDIO_SETTINGS = Object.freeze({
+      virtualizeEnabled: true,
+      virtualizeThreshold: 48,
+      initialLiveBlocks: 32,
+      initialReadGroups: 14,
+      overscanBlocks: 12,
+      overscanPx: 900,
+      keepMounted: false,
+      coalesceReadProse: true,
+      readGroupMaxBlocks: 12,
+      splitDebounceMs: 450,
+    });
+
+    const STUDIO_SETTING_PRESETS = Object.freeze({
+      eco: Object.freeze({
+        virtualizeEnabled: true,
+        virtualizeThreshold: 32,
+        initialLiveBlocks: 20,
+        initialReadGroups: 10,
+        overscanBlocks: 8,
+        overscanPx: 600,
+        keepMounted: false,
+        coalesceReadProse: true,
+        readGroupMaxBlocks: 14,
+        splitDebounceMs: 550,
+      }),
+      balanced: DEFAULT_STUDIO_SETTINGS,
+      smooth: Object.freeze({
+        virtualizeEnabled: true,
+        virtualizeThreshold: 80,
+        initialLiveBlocks: 60,
+        initialReadGroups: 24,
+        overscanBlocks: 36,
+        overscanPx: 2000,
+        keepMounted: true,
+        coalesceReadProse: true,
+        readGroupMaxBlocks: 12,
+        splitDebounceMs: 350,
+      }),
+    });
+
+    function clampSettingInt(val, min, max, fallback) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(min, Math.min(max, Math.round(n)));
+    }
+
+    function normalizeStudioSettings(input, base = DEFAULT_STUDIO_SETTINGS) {
+      const src = input && typeof input === 'object' ? input : {};
+      const fb = base && typeof base === 'object' ? base : DEFAULT_STUDIO_SETTINGS;
+      return {
+        virtualizeEnabled: typeof src.virtualizeEnabled === 'boolean' ? src.virtualizeEnabled : Boolean(fb.virtualizeEnabled),
+        virtualizeThreshold: clampSettingInt(src.virtualizeThreshold, 16, 500, fb.virtualizeThreshold),
+        initialLiveBlocks: clampSettingInt(src.initialLiveBlocks, 8, 200, fb.initialLiveBlocks),
+        initialReadGroups: clampSettingInt(src.initialReadGroups, 4, 100, fb.initialReadGroups),
+        overscanBlocks: clampSettingInt(src.overscanBlocks, 2, 80, fb.overscanBlocks),
+        overscanPx: clampSettingInt(src.overscanPx, 200, 4000, fb.overscanPx),
+        keepMounted: typeof src.keepMounted === 'boolean' ? src.keepMounted : Boolean(fb.keepMounted),
+        coalesceReadProse: typeof src.coalesceReadProse === 'boolean' ? src.coalesceReadProse : Boolean(fb.coalesceReadProse),
+        readGroupMaxBlocks: clampSettingInt(src.readGroupMaxBlocks, 2, 40, fb.readGroupMaxBlocks),
+        splitDebounceMs: clampSettingInt(src.splitDebounceMs, 100, 1500, fb.splitDebounceMs),
+      };
+    }
+
     /**
      * Coalesce consecutive plain prose blocks in Read mode so long documents with
      * hundreds of short paragraphs/equations do not mount hundreds of separate
      * MarkdownBody instances, while capping group size so viewport lazy mounting
      * and content-visibility stay fine-grained.
      */
-    function coalesceReadBlocks(blocks, interactive) {
+    function coalesceReadBlocks(blocks, interactive, options) {
       if (!Array.isArray(blocks) || blocks.length <= 1) return blocks || [];
-      const MAX_GROUP_BLOCKS = 12;
-      const MAX_GROUP_CHARS = 2200;
-      const MAX_GROUP_MATH = 8;
+      const MAX_GROUP_BLOCKS = clampSettingInt(options?.maxBlocks, 2, 40, DEFAULT_STUDIO_SETTINGS.readGroupMaxBlocks);
+      const MAX_GROUP_CHARS = Math.max(1200, MAX_GROUP_BLOCKS * 200);
+      const MAX_GROUP_MATH = Math.max(4, Math.min(24, Math.round(MAX_GROUP_BLOCKS * 0.75)));
 
       const out = [];
       let buf = [];
@@ -3955,6 +4324,109 @@ window.__ModuleLoader__.load({
         exportModal: null, // { sessionId, messageId }
         tabTooltip: null, // { path, left, top }
       });
+
+      const readCachedSettings = () => {
+        try {
+          const raw = readPref(SETTINGS_PREF_KEY, '');
+          if (raw) return normalizeStudioSettings(JSON.parse(raw));
+        } catch {
+          // ignore malformed storage
+        }
+        return normalizeStudioSettings(DEFAULT_STUDIO_SETTINGS);
+      };
+
+      const settingsStore = createSimpleStore({
+        values: readCachedSettings(),
+        syncState: 'idle', // idle | saving | saved | local | error
+        canPersist: false,
+      });
+
+      let settingsSaveTimer = null;
+      let settingsSaveGen = 0;
+
+      const persistSettingsToHost = (nextValues) => {
+        if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
+        const gen = ++settingsSaveGen;
+        settingsStore.set((prev) => ({ ...prev, syncState: 'saving' }));
+        settingsSaveTimer = setTimeout(() => {
+          settingsSaveTimer = null;
+          apiFetch('/settings', {
+            method: 'POST',
+            body: JSON.stringify({ settings: nextValues }),
+          })
+            .then((res) => {
+              if (gen !== settingsSaveGen) return;
+              const normalized = normalizeStudioSettings(res?.settings || nextValues);
+              writePref(SETTINGS_PREF_KEY, JSON.stringify(normalized));
+              settingsStore.set((prev) => ({
+                ...prev,
+                values: normalized,
+                syncState: res?.persisted ? 'saved' : 'local',
+                canPersist: Boolean(res?.persisted || prev.canPersist),
+              }));
+            })
+            .catch(() => {
+              if (gen !== settingsSaveGen) return;
+              settingsStore.set((prev) => ({ ...prev, syncState: 'error' }));
+            });
+        }, 240);
+      };
+
+      const updateStudioSettings = (patch) => {
+        const cur = settingsStore.get().values;
+        const next = normalizeStudioSettings({ ...cur, ...patch }, cur);
+        writePref(SETTINGS_PREF_KEY, JSON.stringify(next));
+        settingsStore.set((prev) => ({ ...prev, values: next }));
+        persistSettingsToHost(next);
+      };
+
+      const resetStudioSettings = () => {
+        const next = normalizeStudioSettings(DEFAULT_STUDIO_SETTINGS);
+        writePref(SETTINGS_PREF_KEY, JSON.stringify(next));
+        settingsStore.set((prev) => ({ ...prev, values: next }));
+        persistSettingsToHost(next);
+      };
+
+      // Hydrate settings from Host profile config once and sync across browser tabs
+      ctx.effect(() => {
+        const ac = new AbortController();
+        apiFetch('/settings', { method: 'GET', signal: ac.signal })
+          .then((res) => {
+            if (ac.signal.aborted || !res?.settings) return;
+            const fromHost = normalizeStudioSettings(res.settings);
+            const hasLocal = Boolean(readPref(SETTINGS_PREF_KEY, ''));
+            const hostIsDefault = Object.keys(DEFAULT_STUDIO_SETTINGS).every(
+              (k) => fromHost[k] === DEFAULT_STUDIO_SETTINGS[k],
+            );
+            // Prefer Host config when persisted; if Host is still default and local has custom values, keep local
+            const chosen = (!hostIsDefault || !hasLocal) ? fromHost : settingsStore.get().values;
+            writePref(SETTINGS_PREF_KEY, JSON.stringify(chosen));
+            settingsStore.set((prev) => ({
+              ...prev,
+              values: chosen,
+              canPersist: Boolean(res.canPersist),
+              syncState: res.canPersist ? 'saved' : 'local',
+            }));
+          })
+          .catch(() => { /* keep localStorage cache */ });
+
+        const onStorage = (ev) => {
+          if (ev.key !== SETTINGS_PREF_KEY || !ev.newValue) return;
+          try {
+            const parsed = normalizeStudioSettings(JSON.parse(ev.newValue));
+            settingsStore.set((prev) => ({ ...prev, values: parsed }));
+          } catch { /* ignore */ }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => {
+          ac.abort();
+          if (settingsSaveTimer) {
+            clearTimeout(settingsSaveTimer);
+            settingsSaveTimer = null;
+          }
+          window.removeEventListener('storage', onStorage);
+        };
+      }, 'dsh-markdown-studio: settings hydration & sync');
 
       const ownTitleComponents = new Set();
 
@@ -5870,8 +6342,6 @@ window.__ModuleLoader__.load({
       // ---------------------------------------------------------------------
       // Component: Memoized Block Row (on-demand gutter SVG + viewport lazy mount)
       // ---------------------------------------------------------------------
-      const VIRTUALIZE_BLOCK_THRESHOLD = 48;
-
       const StudioBlockRow = React.memo(function StudioBlockRow({
         blk,
         idx,
@@ -6414,14 +6884,20 @@ window.__ModuleLoader__.load({
           }
         }, [editable]);
 
+        const settingsState = useSimpleStore(settingsStore);
+        const perf = settingsState.values;
         const chatFenceLangs = React.useMemo(() => getChatFenceLangs(), [fenceVer]);
         const blocks = React.useMemo(
           () => parseMarkdownBlocks(markdown, chatFenceLangs, interactive),
           [markdown, chatFenceLangs, interactive],
         );
         const renderBlocks = React.useMemo(
-          () => (coalesceProse && !editable ? coalesceReadBlocks(blocks, interactive) : blocks),
-          [blocks, coalesceProse, editable, interactive],
+          () => (
+            coalesceProse && !editable
+              ? coalesceReadBlocks(blocks, interactive, { maxBlocks: perf.readGroupMaxBlocks })
+              : blocks
+          ),
+          [blocks, coalesceProse, editable, interactive, perf.readGroupMaxBlocks],
         );
         const blockKeys = React.useMemo(
           () => assignStableBlockKeys(renderBlocks, interactive),
@@ -6433,12 +6909,16 @@ window.__ModuleLoader__.load({
           return defs.length > 0 ? defs.join('\n') : '';
         }, [markdown, renderBlocks.length]);
 
-        // Viewport lazy mounting window for long documents (> VIRTUALIZE_BLOCK_THRESHOLD blocks)
-        const isVirtualized = renderBlocks.length > VIRTUALIZE_BLOCK_THRESHOLD;
-        const initialWindowEnd = coalesceProse && !editable ? 14 : 32;
+        // Viewport lazy mounting window for long documents (configurable in Plugin Settings)
+        const isVirtualized = Boolean(perf.virtualizeEnabled && renderBlocks.length > perf.virtualizeThreshold);
+        const initialWindowEnd = coalesceProse && !editable
+          ? Math.max(1, perf.initialReadGroups - 1)
+          : Math.max(1, perf.initialLiveBlocks - 1);
         const [windowRange, setWindowRange] = React.useState(() => ({ start: 0, end: initialWindowEnd }));
         const windowRangeRef = React.useRef(windowRange);
         windowRangeRef.current = windowRange;
+        const perfRef = React.useRef(perf);
+        perfRef.current = perf;
         const blockElsRef = React.useRef(new Map());
         const visibleSetRef = React.useRef(new Set());
         const measuredHeightsRef = React.useRef(new Map());
@@ -6453,7 +6933,17 @@ window.__ModuleLoader__.load({
           visibleSetRef.current.clear();
           measuredHeightsRef.current.clear();
           setWindowRange({ start: 0, end: initialWindowEnd });
-        }, [resourceAddress, coalesceProse, initialWindowEnd]);
+        }, [resourceAddress, coalesceProse, perf.readGroupMaxBlocks]);
+
+        // Expand initial window immediately when the user increases initial prerender count while at top
+        React.useEffect(() => {
+          setWindowRange((cur) => {
+            if (cur.start === 0 && cur.end !== initialWindowEnd && visibleSetRef.current.size === 0) {
+              return { start: 0, end: initialWindowEnd };
+            }
+            return cur;
+          });
+        }, [initialWindowEnd]);
 
         const registerBlockEl = React.useCallback((idx, el) => {
           const map = blockElsRef.current;
@@ -6489,21 +6979,25 @@ window.__ModuleLoader__.load({
               if (i < minVis) minVis = i;
               if (i > maxVis) maxVis = i;
             }
-            const nextStart = Math.max(0, minVis - 12);
-            const nextEnd = Math.min(total - 1, maxVis + 12);
+            const curPerf = perfRef.current;
+            const overscan = curPerf.overscanBlocks;
+            const nextStart = Math.max(0, minVis - overscan);
+            const nextEnd = Math.min(total - 1, maxVis + overscan);
             const cur = windowRangeRef.current;
 
-            // Avoid unmounting blocks while the user holds an active text selection inside preview
+            // Avoid unmounting blocks while the user holds an active text selection or enabled keepMounted
             const sel = window.getSelection?.();
             const hasSelection = Boolean(sel && !sel.isCollapsed && previewNode.contains(sel.anchorNode));
-            const targetStart = hasSelection ? Math.min(cur.start, nextStart) : nextStart;
-            const targetEnd = hasSelection ? Math.max(cur.end, nextEnd) : nextEnd;
+            const preserveVisited = hasSelection || Boolean(curPerf.keepMounted);
+            const targetStart = preserveVisited ? Math.min(cur.start, nextStart) : nextStart;
+            const targetEnd = preserveVisited ? Math.max(cur.end, nextEnd) : nextEnd;
 
+            const hysteresis = Math.min(6, Math.max(2, Math.floor(overscan / 2)));
             const needUpdate =
               targetStart < cur.start
-              || targetStart > cur.start + 6
+              || targetStart > cur.start + hysteresis
               || targetEnd > cur.end
-              || targetEnd < cur.end - 6;
+              || targetEnd < cur.end - hysteresis;
 
             if (!needUpdate) return;
 
@@ -6539,7 +7033,7 @@ window.__ModuleLoader__.load({
               }
               if (!rafId) rafId = window.requestAnimationFrame(flushWindow);
             },
-            { root: previewNode, rootMargin: '900px 0px 900px 0px', threshold: 0 },
+            { root: previewNode, rootMargin: `${perf.overscanPx}px 0px ${perf.overscanPx}px 0px`, threshold: 0 },
           );
 
           observerRef.current = obs;
@@ -6552,7 +7046,7 @@ window.__ModuleLoader__.load({
             obs.disconnect();
             if (observerRef.current === obs) observerRef.current = null;
           };
-        }, [isVirtualized, previewNode]);
+        }, [isVirtualized, previewNode, perf.overscanPx, perf.overscanBlocks, perf.keepMounted]);
 
         // Fallback heading anchor jump for offscreen/unmounted headings in virtualized documents
         const handleJumpHeading = React.useCallback((targetHeading) => {
@@ -7177,7 +7671,10 @@ window.__ModuleLoader__.load({
           store.bindLifetime(tabKey, tab.signal);
         }, [tabKey, tab.signal]);
 
-        // Debounce live preview in Split mode (450ms balances typing responsiveness and embedded plugin stability)
+        const settingsSnap = useSimpleStore(settingsStore);
+        const perfSettings = settingsSnap.values;
+
+        // Debounce live preview in Split mode (configurable in Plugin Settings)
         const prevDebouncedTabKeyRef = React.useRef(tabKey);
         React.useEffect(() => {
           if (prevDebouncedTabKeyRef.current !== tabKey || st.mode !== 'split') {
@@ -7185,9 +7682,9 @@ window.__ModuleLoader__.load({
             setDebouncedDraft(st.draft);
             return undefined;
           }
-          const timer = setTimeout(() => setDebouncedDraft(st.draft), 450);
+          const timer = setTimeout(() => setDebouncedDraft(st.draft), perfSettings.splitDebounceMs);
           return () => clearTimeout(timer);
-        }, [tabKey, st.draft, st.mode]);
+        }, [tabKey, st.draft, st.mode, perfSettings.splitDebounceMs]);
 
         // Keep the exact `workspaceFiles` version string observed by TextPreview (`meta.value.version`).
         // Always report THIS string to `content.loaded(...)` so TextPreview's `observedVersion !== current.version`
@@ -8249,7 +8746,7 @@ window.__ModuleLoader__.load({
                 markdown: st.mode === 'split' ? debouncedDraft : st.draft,
                 interactive: st.interactive,
                 editable: st.mode === 'live',
-                coalesceProse: st.mode === 'read',
+                coalesceProse: st.mode === 'read' && perfSettings.coalesceReadProse,
                 docPath: activeDocPath,
                 resourceAddress,
                 useResource,
@@ -8947,6 +9444,313 @@ window.__ModuleLoader__.load({
       }
 
       // ---------------------------------------------------------------------
+      // Component: Plugin Settings Card (`plugins.bundle.config`)
+      // ---------------------------------------------------------------------
+      function NumericSettingInput({ id, value, min, max, step, disabled, onCommit }) {
+        const [draft, setDraft] = React.useState(String(value));
+        const focusedRef = React.useRef(false);
+
+        React.useEffect(() => {
+          if (!focusedRef.current) setDraft(String(value));
+        }, [value]);
+
+        const commitDraft = (raw) => {
+          const n = Number(raw);
+          if (raw.trim() !== '' && Number.isFinite(n)) {
+            const clamped = clampSettingInt(n, min, max, value);
+            setDraft(String(clamped));
+            if (clamped !== value) onCommit(clamped);
+          } else {
+            setDraft(String(value));
+          }
+        };
+
+        return h('input', {
+          id,
+          type: 'number',
+          className: 'dms-cfg-num',
+          min,
+          max,
+          step,
+          disabled,
+          value: draft,
+          onFocus: () => { focusedRef.current = true; },
+          onChange: (ev) => {
+            const raw = ev.target.value;
+            setDraft(raw);
+            if (raw.trim() === '') return;
+            const n = Number(raw);
+            if (Number.isFinite(n) && n >= min && n <= max) {
+              onCommit(Math.round(n));
+            }
+          },
+          onBlur: (ev) => {
+            focusedRef.current = false;
+            commitDraft(ev.target.value);
+          },
+          onKeyDown: (ev) => {
+            if (ev.key === 'Enter') {
+              commitDraft(ev.currentTarget.value);
+              ev.currentTarget.blur();
+            } else if (ev.key === 'Escape') {
+              setDraft(String(value));
+              ev.currentTarget.blur();
+            }
+          },
+        });
+      }
+
+      function StudioSettingsPanel({ t }) {
+        const snap = useSimpleStore(settingsStore);
+        const vals = snap.values;
+
+        const isDefault = Object.keys(DEFAULT_STUDIO_SETTINGS).every(
+          (k) => vals[k] === DEFAULT_STUDIO_SETTINGS[k],
+        );
+
+        const activePreset = React.useMemo(() => {
+          for (const [id, preset] of Object.entries(STUDIO_SETTING_PRESETS)) {
+            if (Object.keys(preset).every((k) => vals[k] === preset[k])) return id;
+          }
+          return null;
+        }, [vals]);
+
+        const statusText =
+          snap.syncState === 'saving'
+            ? t('cfgStatusSaving')
+            : snap.syncState === 'saved'
+              ? t('cfgStatusSaved')
+              : snap.syncState === 'error'
+                ? t('cfgStatusError')
+                : snap.syncState === 'local'
+                  ? t('cfgStatusLocal')
+                  : '';
+        const statusTone =
+          snap.syncState === 'saved'
+            ? 'ok'
+            : snap.syncState === 'error'
+              ? 'error'
+              : 'muted';
+
+        const renderNumberRow = ({ key, label, desc, min, max, step = 1, unit, disabled = false }) =>
+          h(
+            'div',
+            { key, className: 'dms-cfg-row', 'data-disabled': disabled ? 'true' : undefined },
+            h(
+              'div',
+              { className: 'dms-cfg-row-info' },
+              h('label', { className: 'dms-cfg-row-label', htmlFor: `dms-cfg-${key}` }, label),
+              h('span', { className: 'dms-cfg-row-desc' }, desc),
+            ),
+            h(
+              'div',
+              { className: 'dms-cfg-row-ctrl' },
+              h('input', {
+                type: 'range',
+                className: 'dms-cfg-range',
+                min,
+                max,
+                step,
+                disabled,
+                value: vals[key],
+                'aria-label': label,
+                onChange: (ev) => updateStudioSettings({ [key]: Number(ev.target.value) }),
+              }),
+              h(NumericSettingInput, {
+                id: `dms-cfg-${key}`,
+                value: vals[key],
+                min,
+                max,
+                step,
+                disabled,
+                onCommit: (nextVal) => updateStudioSettings({ [key]: nextVal }),
+              }),
+              h('span', { className: 'dms-cfg-unit' }, unit),
+            ),
+          );
+
+        const renderSwitchRow = ({ key, label, desc, disabled = false }) => {
+          const checked = Boolean(vals[key]);
+          return h(
+            'div',
+            { key, className: 'dms-cfg-row', 'data-disabled': disabled ? 'true' : undefined },
+            h(
+              'div',
+              { className: 'dms-cfg-row-info' },
+              h('span', { className: 'dms-cfg-row-label', id: `dms-cfg-lbl-${key}` }, label),
+              h('span', { className: 'dms-cfg-row-desc' }, desc),
+            ),
+            h(
+              'div',
+              { className: 'dms-cfg-row-ctrl' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'switch',
+                  className: 'dms-cfg-switch',
+                  disabled,
+                  'aria-checked': checked ? 'true' : 'false',
+                  'aria-labelledby': `dms-cfg-lbl-${key}`,
+                  onClick: () => updateStudioSettings({ [key]: !checked }),
+                },
+                h('span', { className: 'dms-cfg-switch-thumb', 'aria-hidden': 'true' }),
+              ),
+            ),
+          );
+        };
+
+        const virtOff = !vals.virtualizeEnabled;
+
+        return h(
+          'div',
+          { className: 'dms-cfg-card', 'data-dms-settings': '' },
+          h(
+            'div',
+            { className: 'dms-cfg-head' },
+            h(
+              'div',
+              null,
+              h('h3', { className: 'dms-cfg-title' }, t('cfgTitle')),
+              h('p', { className: 'dms-cfg-desc' }, t('cfgDesc')),
+            ),
+            h(
+              'div',
+              { className: 'dms-cfg-head-actions' },
+              statusText && h('span', { className: 'dms-cfg-status', 'data-tone': statusTone }, statusText),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dms-chip-btn',
+                  disabled: isDefault,
+                  onClick: resetStudioSettings,
+                },
+                t('cfgReset'),
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dms-cfg-presets' },
+            h('span', { className: 'dms-cfg-preset-label' }, t('cfgPresetLabel')),
+            [
+              ['eco', t('cfgPresetEco')],
+              ['balanced', t('cfgPresetBalanced')],
+              ['smooth', t('cfgPresetSmooth')],
+            ].map(([id, label]) =>
+              h(
+                'button',
+                {
+                  key: id,
+                  type: 'button',
+                  className: 'dms-cfg-preset-btn',
+                  'data-active': activePreset === id ? 'true' : 'false',
+                  onClick: () => updateStudioSettings(STUDIO_SETTING_PRESETS[id]),
+                },
+                label,
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dms-cfg-section' },
+            h('div', { className: 'dms-cfg-section-title' }, t('cfgGroupPrerender')),
+            renderNumberRow({
+              key: 'overscanBlocks',
+              label: t('cfgOverscanBlocks'),
+              desc: t('cfgOverscanBlocksDesc'),
+              min: 2,
+              max: 80,
+              step: 2,
+              unit: t('cfgUnitBlocks'),
+              disabled: virtOff,
+            }),
+            renderNumberRow({
+              key: 'initialLiveBlocks',
+              label: t('cfgInitialLiveBlocks'),
+              desc: t('cfgInitialLiveBlocksDesc'),
+              min: 8,
+              max: 200,
+              step: 4,
+              unit: t('cfgUnitBlocks'),
+              disabled: virtOff,
+            }),
+            renderNumberRow({
+              key: 'initialReadGroups',
+              label: t('cfgInitialReadGroups'),
+              desc: t('cfgInitialReadGroupsDesc'),
+              min: 4,
+              max: 100,
+              step: 2,
+              unit: t('cfgUnitGroups'),
+              disabled: virtOff,
+            }),
+            renderNumberRow({
+              key: 'overscanPx',
+              label: t('cfgOverscanPx'),
+              desc: t('cfgOverscanPxDesc'),
+              min: 200,
+              max: 4000,
+              step: 100,
+              unit: t('cfgUnitPx'),
+              disabled: virtOff,
+            }),
+            renderSwitchRow({
+              key: 'keepMounted',
+              label: t('cfgKeepMounted'),
+              desc: t('cfgKeepMountedDesc'),
+              disabled: virtOff,
+            }),
+          ),
+          h(
+            'div',
+            { className: 'dms-cfg-section' },
+            h('div', { className: 'dms-cfg-section-title' }, t('cfgGroupVirtualize')),
+            renderSwitchRow({
+              key: 'virtualizeEnabled',
+              label: t('cfgVirtualizeEnabled'),
+              desc: t('cfgVirtualizeEnabledDesc'),
+            }),
+            renderNumberRow({
+              key: 'virtualizeThreshold',
+              label: t('cfgVirtualizeThreshold'),
+              desc: t('cfgVirtualizeThresholdDesc'),
+              min: 16,
+              max: 500,
+              step: 8,
+              unit: t('cfgUnitBlocks'),
+              disabled: virtOff,
+            }),
+            renderSwitchRow({
+              key: 'coalesceReadProse',
+              label: t('cfgCoalesceReadProse'),
+              desc: t('cfgCoalesceReadProseDesc'),
+            }),
+            renderNumberRow({
+              key: 'readGroupMaxBlocks',
+              label: t('cfgReadGroupMaxBlocks'),
+              desc: t('cfgReadGroupMaxBlocksDesc'),
+              min: 2,
+              max: 40,
+              step: 1,
+              unit: t('cfgUnitBlocks'),
+              disabled: !vals.coalesceReadProse,
+            }),
+            renderNumberRow({
+              key: 'splitDebounceMs',
+              label: t('cfgSplitDebounceMs'),
+              desc: t('cfgSplitDebounceMsDesc'),
+              min: 100,
+              max: 1500,
+              step: 50,
+              unit: t('cfgUnitMs'),
+            }),
+          ),
+        );
+      }
+
+      // ---------------------------------------------------------------------
       // Register into DSH native extension points (all with `locale: LOCALE_NS`!)
       // ---------------------------------------------------------------------
       ctx.effect(() => {
@@ -9027,6 +9831,19 @@ window.__ModuleLoader__.load({
           ),
         );
       }, 'dsh-markdown-studio: shell overlay');
+
+      ctx.effect(() => {
+        return ctx.slots.inject('plugins.bundle.config', () =>
+          ctx.slots.register(
+            {
+              name: 'plugins.bundle.config',
+              key: PLUGIN_ID,
+              locale: LOCALE_NS,
+            },
+            StudioSettingsPanel,
+          ),
+        );
+      }, 'dsh-markdown-studio: plugin settings panel');
     }
 
     return {
