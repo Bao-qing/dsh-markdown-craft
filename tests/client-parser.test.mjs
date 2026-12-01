@@ -42,6 +42,10 @@ function loadPureClientHelpers() {
       getLineCharRange,
       makeTabKey,
       resolveDocumentPath,
+      countLinesFast,
+      estimateBlockHeight,
+      coalesceReadBlocks,
+      assignStableBlockKeys,
       createTabStore,
     };
   `;
@@ -357,5 +361,93 @@ describe('client.js cross-session tab store isolation', () => {
     assert.equal(store.get(keyB1).loadedPath, null);
 
     store.dispose();
+  });
+});
+
+describe('client.js large-document performance helpers', () => {
+  it('coalesces contiguous Read prose blocks while keeping frontmatter, HTML, fences, and tool blocks isolated', () => {
+    const doc = [
+      '---',
+      'title: Test',
+      '---',
+      '',
+      '# H1',
+      '',
+      'Para 1',
+      '',
+      '$$',
+      'a = b',
+      '$$',
+      '',
+      '<!-- hidden comment -->',
+      '',
+      'Para 2',
+      '',
+      '<div align="center"><img src="a.png" width="40%" /></div>',
+      '',
+      '```rich-ui',
+      '{"version":1,"nodes":[]}',
+      '```',
+      '',
+      'Para 3',
+      '',
+      'Para 4',
+    ].join('\n');
+
+    const blocks = helpers.parseMarkdownBlocks(doc, new Set(), true);
+    const readInteractive = helpers.coalesceReadBlocks(blocks, true);
+
+    assert.deepEqual(
+      readInteractive.map((b) => (b.kind === 'prose' ? `prose:${b.subkind}` : b.kind)),
+      [
+        'prose:frontmatter',
+        'prose:prose-group',
+        'prose:html',
+        'prose:fence',
+        'prose:prose-group',
+      ],
+    );
+    // Exact line spans are preserved across merged prose groups (skipping hidden HTML comment)
+    assert.equal(readInteractive[1].startLine, 4);
+    assert.equal(readInteractive[1].endLine, 15);
+    assert.ok(readInteractive[1].raw.includes('# H1'));
+    assert.ok(readInteractive[1].raw.includes('Para 2'));
+    assert.ok(!readInteractive[1].raw.includes('hidden comment'));
+    assert.ok(helpers.estimateBlockHeight(readInteractive[1]) > 100);
+
+    // When interactive is false, ordinary code fences may coalesce with surrounding prose
+    const readStatic = helpers.coalesceReadBlocks(blocks, false);
+    assert.equal(readStatic.length, 4);
+  });
+
+  it('caps coalesced Read prose groups on huge documents so lazy viewport mounting stays granular', () => {
+    const parts = [];
+    for (let i = 0; i < 60; i += 1) {
+      parts.push(`Paragraph ${i} with formula $x_${i} = ${i}$.`);
+    }
+    const blocks = helpers.parseMarkdownBlocks(parts.join('\n\n'), new Set(), true);
+    assert.equal(blocks.length, 60);
+    const coalesced = helpers.coalesceReadBlocks(blocks, true);
+    assert.ok(coalesced.length >= 5 && coalesced.length <= 10, `expected 5..10 groups, got ${coalesced.length}`);
+  });
+
+  it('assigns unique content-stable keys that survive top insertions without shifting trailing blocks', () => {
+    const before = helpers.parseMarkdownBlocks('## mm\n\nAlpha\n\n## mm\n\nBeta', new Set(), true);
+    const after = helpers.parseMarkdownBlocks('Inserted top\n\n## mm\n\nAlpha\n\n## mm\n\nBeta', new Set(), true);
+
+    const keysBefore = helpers.assignStableBlockKeys(before, true);
+    const keysAfter = helpers.assignStableBlockKeys(after, true);
+
+    assert.equal(new Set(keysBefore).size, keysBefore.length);
+    assert.equal(new Set(keysAfter).size, keysAfter.length);
+    // Every original block keeps its exact key after an insertion at index 0
+    assert.deepEqual(keysAfter.slice(1), keysBefore);
+  });
+
+  it('counts lines accurately without splitting and guards data-chat-flow-kind to fence blocks', () => {
+    assert.equal(helpers.countLinesFast(''), 0);
+    assert.equal(helpers.countLinesFast('single'), 1);
+    assert.equal(helpers.countLinesFast('a\nb\nc'), 3);
+    assert.match(clientSource, /const attachChatFlowMarker = Boolean\(interactive && subkind === 'fence'\);/);
   });
 });

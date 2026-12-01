@@ -834,6 +834,7 @@ window.__ModuleLoader__.load({
   padding: 10px 6px 40px;
   box-sizing: border-box;
   background: transparent;
+  contain: style;
 }
 
 .dms-block-item {
@@ -841,6 +842,16 @@ window.__ModuleLoader__.load({
   min-width: 0;
   border-radius: var(--dsw-radius-sm);
   transition: background-color 0.12s;
+}
+
+.dms-block-item[data-cv="auto"] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+.dms-block-item.dms-block-placeholder {
+  contain: layout style paint;
+  min-height: 36px;
 }
 
 .dms-block-item[data-live-gutter="true"] {
@@ -2487,15 +2498,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function hashString(str) {
-      let h1 = 2166136261;
-      for (let i = 0; i < str.length; i += 1) {
-        h1 ^= str.charCodeAt(i);
-        h1 = Math.imul(h1, 16777619);
-      }
-      return (h1 >>> 0).toString(36);
-    }
-
     function parseSessionFileAddress(address) {
       const prefix = 'dsh-resource://file/';
       if (typeof address !== 'string' || !address.startsWith(prefix)) return null;
@@ -2525,6 +2527,15 @@ window.__ModuleLoader__.load({
         }
       }
       return null;
+    }
+
+    function hashString(str) {
+      let h1 = 2166136261;
+      for (let i = 0; i < str.length; i += 1) {
+        h1 ^= str.charCodeAt(i);
+        h1 = Math.imul(h1, 16777619);
+      }
+      return (h1 >>> 0).toString(36);
     }
 
     function buildSessionFileAddress(sessionId, filePath) {
@@ -3513,6 +3524,161 @@ window.__ModuleLoader__.load({
       return targetPath || '';
     }
 
+    function countLinesFast(text) {
+      if (!text) return 0;
+      let count = 1;
+      for (let i = 0; i < text.length; i += 1) {
+        if (text.charCodeAt(i) === 10) count += 1;
+      }
+      return count;
+    }
+
+    function estimateBlockHeight(blk) {
+      if (!blk) return 48;
+      if (typeof blk.estimatedHeight === 'number' && Number.isFinite(blk.estimatedHeight) && blk.estimatedHeight > 0) {
+        return blk.estimatedHeight;
+      }
+      const raw = String(blk.raw || '');
+      const lines = Math.max(1, (blk.endLine || 0) - (blk.startLine || 0));
+      if (blk.kind === 'dsh-tool') return 168;
+      if (blk.kind === 'chat-fence') return Math.min(480, Math.max(84, lines * 21 + 40));
+      switch (blk.subkind) {
+        case 'frontmatter':
+          return Math.min(260, Math.max(64, lines * 22 + 24));
+        case 'heading':
+          return 42;
+        case 'hr':
+          return 24;
+        case 'comment':
+          return 34;
+        case 'math':
+          return Math.min(280, Math.max(58, lines * 24 + 34));
+        case 'table':
+          return Math.min(520, Math.max(96, lines * 36 + 24));
+        case 'fence':
+          return Math.min(480, Math.max(84, lines * 21 + 40));
+        case 'html': {
+          if (/<img\b/i.test(raw)) {
+            const imgs = (raw.match(/<img\b/gi) || []).length;
+            return Math.min(720, Math.max(160, imgs * 200));
+          }
+          if (/<table\b/i.test(raw)) {
+            const rows = (raw.match(/<tr\b/gi) || []).length;
+            return Math.min(520, Math.max(96, rows * 36 + 28));
+          }
+          return Math.min(320, Math.max(48, lines * 26 + 16));
+        }
+        default: {
+          const estLines = Math.max(lines, Math.ceil(raw.length / 52));
+          return Math.min(640, Math.max(36, estLines * 26 + 14));
+        }
+      }
+    }
+
+    /**
+     * Coalesce consecutive plain prose blocks in Read mode so long documents with
+     * hundreds of short paragraphs/equations do not mount hundreds of separate
+     * MarkdownBody instances, while capping group size so viewport lazy mounting
+     * and content-visibility stay fine-grained.
+     */
+    function coalesceReadBlocks(blocks, interactive) {
+      if (!Array.isArray(blocks) || blocks.length <= 1) return blocks || [];
+      const MAX_GROUP_BLOCKS = 12;
+      const MAX_GROUP_CHARS = 2200;
+      const MAX_GROUP_MATH = 8;
+
+      const out = [];
+      let buf = [];
+      let bufChars = 0;
+      let bufMath = 0;
+      let bufHeight = 0;
+
+      const flush = () => {
+        if (buf.length === 0) return;
+        if (buf.length === 1) {
+          out.push(buf[0]);
+        } else {
+          out.push({
+            kind: 'prose',
+            subkind: 'prose-group',
+            isFirst: Boolean(buf[0].isFirst),
+            startLine: buf[0].startLine,
+            endLine: buf[buf.length - 1].endLine,
+            raw: buf.map((b) => b.raw).join('\n\n'),
+            estimatedHeight: bufHeight,
+          });
+        }
+        buf = [];
+        bufChars = 0;
+        bufMath = 0;
+        bufHeight = 0;
+      };
+
+      for (let i = 0; i < blocks.length; i += 1) {
+        const blk = blocks[i];
+        if (!blk) continue;
+        // Hidden in Read mode; skip so comments do not needlessly split prose runs
+        if (blk.kind === 'prose' && blk.subkind === 'comment') continue;
+
+        const isMergeable =
+          blk.kind === 'prose'
+          && blk.subkind !== 'frontmatter'
+          && blk.subkind !== 'html'
+          && blk.subkind !== 'comment'
+          && (!interactive || blk.subkind !== 'fence');
+
+        if (!isMergeable) {
+          flush();
+          out.push(blk);
+          continue;
+        }
+
+        const addChars = (blk.raw || '').length;
+        const addMath = blk.subkind === 'math' ? 1 : 0;
+        if (
+          buf.length > 0
+          && (
+            buf.length >= MAX_GROUP_BLOCKS
+            || bufChars + addChars > MAX_GROUP_CHARS
+            || bufMath + addMath > MAX_GROUP_MATH
+          )
+        ) {
+          flush();
+        }
+        buf.push(blk);
+        bufChars += addChars;
+        bufMath += addMath;
+        bufHeight += estimateBlockHeight(blk);
+      }
+      flush();
+      return out;
+    }
+
+    /**
+     * Generate stable content+occurrence keys so inserting/deleting a block near
+     * the top of a document never shifts keys and forces KaTeX re-renders on
+     * hundreds of unchanged following blocks.
+     */
+    function assignStableBlockKeys(blocks, interactive) {
+      const suffix = interactive ? 'p' : 's';
+      const seen = new Map();
+      const keys = new Array(blocks.length);
+      for (let i = 0; i < blocks.length; i += 1) {
+        const blk = blocks[i];
+        const tag =
+          blk.kind === 'prose'
+            ? (blk.subkind || 'p')
+            : blk.kind === 'dsh-tool'
+              ? `tool:${blk.toolName}:${blk.src || ''}`
+              : `cf:${blk.lang || ''}`;
+        const base = `${blk.kind}:${tag}:${hashString(String(blk.raw || ''))}`;
+        const occ = seen.get(base) || 0;
+        seen.set(base, occ + 1);
+        keys[i] = `${base}:${occ}:${suffix}`;
+      }
+      return keys;
+    }
+
     // -----------------------------------------------------------------------
     // Reactive stores: per-tab studio state + global overlay state (tooltip & export modal)
     // -----------------------------------------------------------------------
@@ -3853,6 +4019,10 @@ window.__ModuleLoader__.load({
         return langs;
       }
 
+      // Shared stable helpers for ProseChunk (avoid per-block closure & locale-bind allocation)
+      const sharedNoop = () => {};
+      const sharedDocMdT = ctx.locale?.bind ? ctx.locale.bind('documentMarkdown') : (k) => k;
+
       // ---------------------------------------------------------------------
       // Component: Native Prose Chunk (reuses built-in MarkdownBody)
       // ---------------------------------------------------------------------
@@ -3869,10 +4039,6 @@ window.__ModuleLoader__.load({
         addResource,
       }) {
         const nativeEntry = findNativeMarkdownBody();
-        const docMdT = React.useMemo(
-          () => (ctx.locale?.bind ? ctx.locale.bind('documentMarkdown') : (k) => k),
-          [],
-        );
 
         const safeText = React.useMemo(() => {
           let body = String(text || '');
@@ -3890,12 +4056,9 @@ window.__ModuleLoader__.load({
         const fakeContent = React.useMemo(() => ({
           kind: 'text',
           text: safeText,
-          pages: [{ offset: 1, text: safeText, lines: safeText.split('\n').length }],
+          pages: [{ offset: 1, text: safeText, lines: countLinesFast(safeText) }],
           eof: true,
         }), [safeText]);
-
-        const noopRef = React.useCallback(() => {}, []);
-        const noopSetResources = React.useCallback(() => {}, []);
 
         if (!safeText) return null;
 
@@ -3903,22 +4066,27 @@ window.__ModuleLoader__.load({
           return h('pre', { className: 'dms-code-pre' }, safeText);
         }
 
+        // Only fenced code blocks need `data-chat-flow-kind="assistant-step"` so DOM-hydrating
+        // fence plugins (e.g. rich-ui) can match them without exposing hundreds of ordinary
+        // paragraphs/headings/equations to chat-flow MutationObservers in other plugins.
+        const attachChatFlowMarker = Boolean(interactive && subkind === 'fence');
+
         const NativeComp = nativeEntry.component;
         return h(
           'div',
           {
             className: 'dms-prose-chunk',
-            ...(interactive ? { 'data-chat-flow-kind': 'assistant-step' } : {}),
+            ...(attachChatFlowMarker ? { 'data-chat-flow-kind': 'assistant-step' } : {}),
           },
           h(NativeComp, {
             content: fakeContent,
             resourceAddress,
             useResource,
-            t: docMdT,
+            t: sharedDocMdT,
             wrap: false,
-            scrollportRef: noopRef,
+            scrollportRef: sharedNoop,
             addResource,
-            setResources: noopSetResources,
+            setResources: sharedNoop,
             sessionId,
             useTabInfo,
           }),
@@ -3954,7 +4122,7 @@ window.__ModuleLoader__.load({
         return undefined;
       }
 
-      const SafeHtmlBlock = React.memo(function SafeHtmlBlock({ html, docPath, sessionId, previewElRef }) {
+      const SafeHtmlBlock = React.memo(function SafeHtmlBlock({ html, docPath, sessionId, previewElRef, onJumpHeading }) {
         const handleAnchorClick = React.useCallback((ev, href) => {
           const val = String(href || '').trim();
           if (!val) return;
@@ -3968,12 +4136,17 @@ window.__ModuleLoader__.load({
             const pv = previewElRef?.current;
             if (pv && targetHeading) {
               const headings = pv.querySelectorAll('h1, h2, h3, h4, h5, h6');
+              let matched = false;
               for (const heading of headings) {
                 const norm = (heading.textContent || '').trim().toLowerCase().replace(/[-_\s]+/g, '');
                 if (norm === targetHeading || norm.includes(targetHeading)) {
                   heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  matched = true;
                   break;
                 }
+              }
+              if (!matched && typeof onJumpHeading === 'function') {
+                onJumpHeading(targetHeading);
               }
             }
             return;
@@ -3999,7 +4172,7 @@ window.__ModuleLoader__.load({
               } catch { /* ignore */ }
             }
           }
-        }, [docPath, sessionId, previewElRef]);
+        }, [docPath, sessionId, previewElRef, onJumpHeading]);
 
         const rendered = React.useMemo(() => {
           if (typeof DOMParser === 'undefined') return html;
@@ -4050,9 +4223,16 @@ window.__ModuleLoader__.load({
               props.src = safeSrc;
               props.alt = node.getAttribute('alt') || '';
               props.loading = 'lazy';
+              props.decoding = 'async';
               const w = parseSafeDimension(node.getAttribute('width'));
               const hDim = parseSafeDimension(node.getAttribute('height'));
-              if (w !== undefined) props.width = w;
+              if (w !== undefined) {
+                if (typeof w === 'string' && w.endsWith('%')) {
+                  props.style = { ...(props.style || {}), width: w };
+                } else {
+                  props.width = w;
+                }
+              }
               if (hDim !== undefined) props.height = hDim;
               return h('img', props);
             }
@@ -5688,12 +5868,437 @@ window.__ModuleLoader__.load({
       }
 
       // ---------------------------------------------------------------------
+      // Component: Memoized Block Row (on-demand gutter SVG + viewport lazy mount)
+      // ---------------------------------------------------------------------
+      const VIRTUALIZE_BLOCK_THRESHOLD = 48;
+
+      const StudioBlockRow = React.memo(function StudioBlockRow({
+        blk,
+        idx,
+        isMounted,
+        placeholderHeight,
+        editable,
+        interactive,
+        isEditing,
+        editingMeta,
+        isMenuOpen,
+        isDragging,
+        dropPos,
+        isAnyDragging,
+        refDefSuffix,
+        docPath,
+        resourceAddress,
+        useResource,
+        sessionId,
+        useTabInfo,
+        addResource,
+        revision,
+        eagerToolMount,
+        t,
+        sharedStandardProps,
+        previewElRef,
+        actionsRef,
+        registerBlockEl,
+        onJumpHeading,
+      }) {
+        const [gutterVisible, setGutterVisible] = React.useState(false);
+
+        const rowRef = React.useCallback((el) => {
+          if (typeof registerBlockEl === 'function') {
+            registerBlockEl(idx, el);
+          }
+        }, [idx, registerBlockEl]);
+
+        React.useEffect(() => {
+          if (!editable && gutterVisible) setGutterVisible(false);
+        }, [editable, gutterVisible]);
+
+        const showGutter = editable && (gutterVisible || isMenuOpen || isEditing || isDragging);
+
+        const hoverHandlers = editable
+          ? {
+              onMouseEnter: () => { if (!gutterVisible) setGutterVisible(true); },
+              onMouseLeave: () => { if (gutterVisible && !isMenuOpen && !isEditing && !isDragging) setGutterVisible(false); },
+              onFocus: () => { if (!gutterVisible) setGutterVisible(true); },
+            }
+          : {};
+
+        const dragHandlers = editable && isAnyDragging
+          ? {
+              onDragOver: (ev) => {
+                actionsRef.current.onBlockDragOver(ev, idx);
+              },
+              onDrop: (ev) => {
+                actionsRef.current.onBlockDrop(ev);
+              },
+            }
+          : {};
+
+        const renderGutter = () => {
+          if (!showGutter) return null;
+          const act = actionsRef.current;
+          return h(
+            'div',
+            {
+              className: 'dms-block-gutter',
+              'data-open': isMenuOpen ? 'true' : 'false',
+              onClick: (ev) => ev.stopPropagation(),
+            },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dms-gutter-btn',
+                title: t('addBlockBelow'),
+                onClick: () => act.insertFreshBlockAt(idx + 1, '/', true),
+              },
+              h(IconPlus, null),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dms-gutter-btn',
+                'data-drag': 'true',
+                draggable: true,
+                title: t('dragOrMenu'),
+                onDragStart: (ev) => act.onBlockDragStart(ev, idx),
+                onDragEnd: () => act.onBlockDragEnd(),
+                onClick: () => act.toggleBlockMenu(idx),
+              },
+              h(IconGrip, null),
+            ),
+            isMenuOpen &&
+              h(BlockActionMenu, {
+                blk,
+                t,
+                onClose: () => act.closeBlockMenu(),
+                onQuoteBlock: act.hasQuoteExcerpt
+                  ? () => act.quoteBlock(blk)
+                  : undefined,
+                onInsertAbove: () => act.insertFreshBlockAt(idx, '/', true),
+                onInsertBelow: () => act.insertFreshBlockAt(idx + 1, '/', true),
+                onDuplicate: () => act.handleDuplicateBlock(idx),
+                onEditSource: () => act.openSourceEditor(idx),
+                onConvert: (kind) => act.handleConvertBlock(idx, kind),
+                onDelete: () => act.handleDeleteBlock(idx),
+              }),
+          );
+        };
+
+        // Hidden comment block in Read/Split modes
+        if (!editable && blk.kind === 'prose' && blk.subkind === 'comment') {
+          return null;
+        }
+
+        const baseProps = {
+          ref: rowRef,
+          className: isMounted ? 'dms-block-item' : 'dms-block-item dms-block-placeholder',
+          'data-live-gutter': editable ? 'true' : 'false',
+          'data-dms-block-idx': idx,
+          'data-dms-line-start': blk.startLine,
+          'data-dms-line-end': blk.endLine,
+          'data-dragging': isDragging ? 'true' : undefined,
+          'data-drop-pos': dropPos,
+          'data-menu-open': isMenuOpen ? 'true' : undefined,
+          ...dragHandlers,
+        };
+
+        // Lightweight offscreen placeholder: 1 empty div preserving line anchors & measured height
+        if (!isMounted) {
+          return h('div', {
+            ...baseProps,
+            style: { minHeight: `${Math.max(24, Math.round(placeholderHeight || 48))}px` },
+          });
+        }
+
+        const act = actionsRef.current;
+
+        // 1. Live Split Equation Editor when editing a $$...$$ math block (unless forceSource)
+        if (isEditing && blk.kind === 'prose' && blk.subkind === 'math' && !editingMeta?.forceSource) {
+          return h(
+            'div',
+            { ...baseProps, ...hoverHandlers, 'data-editing': 'true' },
+            renderGutter(),
+            h(LiveMathBlockEditor, {
+              value: blk.raw,
+              resourceAddress,
+              useResource,
+              sessionId,
+              useTabInfo,
+              addResource,
+              t,
+              onChange: (nextVal) => act.editBlock(idx, nextVal, 'coalesce', false),
+              onDone: () => act.finishEditing(),
+              onSave: () => act.save(),
+            }),
+          );
+        }
+
+        // 1b. Visual Frontmatter Properties Editor ONLY while editing frontmatter
+        if (isEditing && blk.kind === 'prose' && blk.subkind === 'frontmatter' && !editingMeta?.forceSource) {
+          return h(
+            'div',
+            { ...baseProps, ...hoverHandlers, 'data-editing': 'true' },
+            renderGutter(),
+            h(VisualFrontmatterBlock, {
+              raw: blk.raw,
+              t,
+              onCommit: (nextVal, mode, commitAfter) => act.editBlock(idx, nextVal, mode, commitAfter),
+              onBlurSave: () => act.notifyCommitted(),
+              onDone: () => act.clearActiveBlock(),
+              onEditRawSource: () => act.openSourceEditor(idx),
+            }),
+          );
+        }
+
+        // 1c. Visual Notion-Style Grid Table Editor ONLY while editing table
+        if (isEditing && blk.kind === 'prose' && blk.subkind === 'table' && !editingMeta?.forceSource) {
+          return h(
+            'div',
+            { ...baseProps, ...hoverHandlers, 'data-editing': 'true' },
+            renderGutter(),
+            h(VisualTableBlock, {
+              raw: blk.raw,
+              editable: true,
+              interactive,
+              initialCell: editingMeta?.initialCell,
+              resourceAddress,
+              useResource,
+              sessionId,
+              useTabInfo,
+              addResource,
+              t,
+              onCommit: (nextVal, mode, commitAfter) => act.editBlock(idx, nextVal, mode, commitAfter),
+              onBlurSave: () => act.notifyCommitted(),
+              onDone: () => act.clearActiveBlock(),
+              onQuoteTable: act.hasQuoteExcerpt
+                ? () => act.quoteExcerpt({ text: blk.raw, startLine: blk.startLine, endLine: blk.endLine })
+                : undefined,
+              onEditRawSource: () => act.openSourceEditor(idx),
+            }),
+          );
+        }
+
+        // 2. Inline Block Editor (prose, headings, lists, quotes, fences, or forced source edit)
+        if (isEditing) {
+          const editorVal = blk.raw.replace(/\u200b/g, '');
+          return h(
+            'div',
+            { ...baseProps, ...hoverHandlers, 'data-editing': 'true' },
+            renderGutter(),
+            h(InlineBlockEditor, {
+              value: editorVal,
+              subkind: editingMeta?.forceSource ? 'fence' : blk.subkind,
+              caretAt: editingMeta?.caretAt,
+              initialSlash: editingMeta?.initialSlash,
+              t,
+              onChange: (nextVal, mode) => act.editBlock(idx, nextVal === '' ? '\u200b' : nextVal, mode, false),
+              onDone: () => act.finishInlineEditing(idx, blk.raw),
+              onSave: () => act.save(),
+              onMovePrev: () => act.movePrevBlock(idx),
+              onMoveNext: () => act.moveNextBlock(idx),
+              onSplitBlock: (before, after) => act.handleSplitBlock(idx, before, after),
+              onMergePrev: () => act.handleMergePrev(idx),
+              onDeleteEmpty: () => act.handleDeleteEmpty(idx),
+              onApplySlashCommand: (cmd) => act.handleApplySlash(idx, cmd),
+              onQuoteSelection: act.hasQuoteExcerpt
+                ? (selectedText) => act.quoteExcerpt({ text: selectedText, startLine: blk.startLine, endLine: blk.endLine })
+                : undefined,
+            }),
+          );
+        }
+
+        // Enable CSS content-visibility: auto on idle prose blocks (never while editing, menu open, or dragging so popovers are never clipped)
+        const cvAttr = !isMenuOpen && !isDragging && blk.kind === 'prose' ? 'auto' : undefined;
+        const cvStyle = cvAttr && placeholderHeight > 72
+          ? { containIntrinsicSize: `auto ${Math.round(placeholderHeight)}px` }
+          : undefined;
+
+        // 4a. HTML Comment Block (<!-- ... -->): subtle editable pill in Live
+        if (blk.kind === 'prose' && blk.subkind === 'comment') {
+          const rawLines = blk.raw.split('\n').map((l) => l.trim()).filter(Boolean);
+          const firstLine = (rawLines[0] || blk.raw).replace(/^<!--\s*/, '').replace(/\s*-->$/, '').trim() || '<!-- … -->';
+          const summary = rawLines.length > 1 ? `${firstLine} (+${rawLines.length - 1})` : firstLine;
+          return h(
+            'div',
+            {
+              ...baseProps,
+              ...hoverHandlers,
+              'data-cv': cvAttr,
+              'data-editable': 'true',
+              onClick: (ev) => act.handleProseClick(ev, idx, blk),
+            },
+            renderGutter(),
+            h(
+              'div',
+              { className: 'dms-html-comment-pill', title: blk.raw },
+              h('span', { className: 'dms-html-comment-badge' }, t('htmlCommentBadge')),
+              h('span', { className: 'dms-html-comment-preview' }, summary),
+            ),
+          );
+        }
+
+        // 4b. Safe GitHub HTML Block
+        if (blk.kind === 'prose' && blk.subkind === 'html') {
+          return h(
+            'div',
+            {
+              ...baseProps,
+              ...hoverHandlers,
+              'data-cv': cvAttr,
+              style: cvStyle,
+              'data-editable': editable ? 'true' : 'false',
+              onClick: editable ? (ev) => act.handleProseClick(ev, idx, blk) : undefined,
+            },
+            renderGutter(),
+            h(SafeHtmlBlock, {
+              html: blk.raw,
+              docPath,
+              sessionId,
+              previewElRef,
+              onJumpHeading,
+            }),
+          );
+        }
+
+        // 5. Ordinary Prose / Heading / List / Quote / Math / Code / Coalesced Prose Group
+        if (blk.kind === 'prose') {
+          return h(
+            'div',
+            {
+              ...baseProps,
+              ...hoverHandlers,
+              'data-cv': cvAttr,
+              style: cvStyle,
+              'data-editable': editable ? 'true' : 'false',
+              onClick: editable ? (ev) => act.handleProseClick(ev, idx, blk) : undefined,
+            },
+            renderGutter(),
+            h(ProseChunk, {
+              text: blk.raw,
+              subkind: blk.subkind,
+              isFirst: blk.isFirst,
+              interactive,
+              refDefSuffix,
+              resourceAddress,
+              useResource,
+              sessionId,
+              useTabInfo,
+              addResource,
+            }),
+          );
+        }
+
+        // 6. Mirrored Chat Fence block (math, diff, patch, custom plugins)
+        if (blk.kind === 'chat-fence') {
+          if (!interactive) {
+            return h(
+              'div',
+              { ...baseProps, ...hoverHandlers },
+              renderGutter(),
+              h(PluginDisabledPlaceholder, {
+                badge: blk.lang,
+                title: blk.meta || '',
+                raw: blk.raw,
+                t,
+                onEnablePlugins: () => act.enablePlugins(),
+                onEditBlock: editable ? () => act.openSourceEditor(idx) : undefined,
+              }),
+            );
+          }
+          return h(
+            'div',
+            {
+              ...baseProps,
+              ...hoverHandlers,
+              'data-editable': editable ? 'true' : 'false',
+              onClick: editable ? (ev) => act.handleChatFenceClick(ev, idx) : undefined,
+            },
+            renderGutter(),
+            h(MirroredChatFenceBlock, {
+              lang: blk.lang,
+              code: blk.code,
+              meta: blk.meta,
+              sessionId,
+              sharedStandardProps,
+            }),
+          );
+        }
+
+        // 7. Generic tool.call.toolview Bridge block
+        if (blk.kind === 'dsh-tool') {
+          if (!interactive) {
+            return h(
+              'div',
+              { ...baseProps, ...hoverHandlers },
+              renderGutter(),
+              h(PluginDisabledPlaceholder, {
+                badge: `dsh-tool:${blk.toolName}`,
+                title: blk.title || blk.src || '',
+                raw: blk.raw,
+                t,
+                onEnablePlugins: () => act.enablePlugins(),
+                onEditBlock: editable ? () => act.openSourceEditor(idx) : undefined,
+              }),
+            );
+          }
+          return h(
+            'div',
+            { ...baseProps, ...hoverHandlers },
+            renderGutter(),
+            h(ToolViewBridgeBlock, {
+              block: blk,
+              index: idx,
+              docPath,
+              sessionId,
+              revision,
+              eagerMount: eagerToolMount,
+              t,
+              sharedStandardProps,
+              onEditBlock: editable ? () => act.openSourceEditor(idx) : undefined,
+              onQuoteTool: act.hasQuoteTool ? (payload) => act.quoteTool(payload) : undefined,
+            }),
+          );
+        }
+
+        return null;
+      }, (prev, next) => (
+        prev.idx === next.idx
+        && prev.isMounted === next.isMounted
+        && prev.placeholderHeight === next.placeholderHeight
+        && prev.editable === next.editable
+        && prev.interactive === next.interactive
+        && prev.isEditing === next.isEditing
+        && prev.editingMeta === next.editingMeta
+        && prev.isMenuOpen === next.isMenuOpen
+        && prev.isDragging === next.isDragging
+        && prev.dropPos === next.dropPos
+        && prev.isAnyDragging === next.isAnyDragging
+        && prev.refDefSuffix === next.refDefSuffix
+        && prev.docPath === next.docPath
+        && prev.resourceAddress === next.resourceAddress
+        && prev.sessionId === next.sessionId
+        && prev.revision === next.revision
+        && prev.eagerToolMount === next.eagerToolMount
+        && prev.t === next.t
+        && prev.sharedStandardProps === next.sharedStandardProps
+        && prev.blk.raw === next.blk.raw
+        && prev.blk.kind === next.blk.kind
+        && prev.blk.subkind === next.blk.subkind
+        && prev.blk.startLine === next.blk.startLine
+        && prev.blk.endLine === next.blk.endLine
+        && prev.blk.isFirst === next.blk.isFirst
+      ));
+
+      // ---------------------------------------------------------------------
       // Component: Unified Block-Aware Preview (Notion Live Editing + VSCode Split Sync)
       // ---------------------------------------------------------------------
       function AiMarkdownBlockView({
         markdown,
         interactive,
         editable,
+        coalesceProse,
         docPath,
         resourceAddress,
         useResource,
@@ -5717,10 +6322,12 @@ window.__ModuleLoader__.load({
         const [openMenuIdx, setOpenMenuIdx] = React.useState(null);
         const [dragInfo, setDragInfo] = React.useState(null); // { fromIdx, overIdx, pos: 'above'|'below' }
         const [selectionPill, setSelectionPill] = React.useState(null); // { text, startLine, endLine, left, top }
+        const [previewNode, setPreviewNode] = React.useState(null);
         const localPreviewRef = React.useRef(null);
 
         const setCombinedPreviewRef = React.useCallback((el) => {
           localPreviewRef.current = el;
+          setPreviewNode((prev) => (prev === el ? prev : el));
           if (typeof previewRef === 'function') previewRef(el);
           else if (previewRef && typeof previewRef === 'object') previewRef.current = el;
         }, [previewRef]);
@@ -5786,15 +6393,14 @@ window.__ModuleLoader__.load({
           document.addEventListener('mouseup', onMouseUp);
           document.addEventListener('keyup', onMouseUp);
           document.addEventListener('selectionchange', onSelChange);
-          const pv = localPreviewRef.current;
-          if (pv) pv.addEventListener('scroll', onScrollHide, { passive: true });
+          if (previewNode) previewNode.addEventListener('scroll', onScrollHide, { passive: true });
           return () => {
             document.removeEventListener('mouseup', onMouseUp);
             document.removeEventListener('keyup', onMouseUp);
             document.removeEventListener('selectionchange', onSelChange);
-            if (pv) pv.removeEventListener('scroll', onScrollHide);
+            if (previewNode) previewNode.removeEventListener('scroll', onScrollHide);
           };
-        }, [onQuoteExcerpt]);
+        }, [onQuoteExcerpt, previewNode]);
 
         React.useEffect(() => {
           if (!ctx.slots?.subscribe) return undefined;
@@ -5813,11 +6419,159 @@ window.__ModuleLoader__.load({
           () => parseMarkdownBlocks(markdown, chatFenceLangs, interactive),
           [markdown, chatFenceLangs, interactive],
         );
+        const renderBlocks = React.useMemo(
+          () => (coalesceProse && !editable ? coalesceReadBlocks(blocks, interactive) : blocks),
+          [blocks, coalesceProse, editable, interactive],
+        );
+        const blockKeys = React.useMemo(
+          () => assignStableBlockKeys(renderBlocks, interactive),
+          [renderBlocks, interactive],
+        );
         const refDefSuffix = React.useMemo(() => {
-          if (blocks.length <= 1) return '';
+          if (renderBlocks.length <= 1) return '';
           const defs = collectReferenceDefinitions(markdown);
           return defs.length > 0 ? defs.join('\n') : '';
-        }, [markdown, blocks.length]);
+        }, [markdown, renderBlocks.length]);
+
+        // Viewport lazy mounting window for long documents (> VIRTUALIZE_BLOCK_THRESHOLD blocks)
+        const isVirtualized = renderBlocks.length > VIRTUALIZE_BLOCK_THRESHOLD;
+        const initialWindowEnd = coalesceProse && !editable ? 14 : 32;
+        const [windowRange, setWindowRange] = React.useState(() => ({ start: 0, end: initialWindowEnd }));
+        const windowRangeRef = React.useRef(windowRange);
+        windowRangeRef.current = windowRange;
+        const blockElsRef = React.useRef(new Map());
+        const visibleSetRef = React.useRef(new Set());
+        const measuredHeightsRef = React.useRef(new Map());
+        const observerRef = React.useRef(null);
+        const blockKeysRef = React.useRef(blockKeys);
+        blockKeysRef.current = blockKeys;
+        const renderBlocksLenRef = React.useRef(renderBlocks.length);
+        renderBlocksLenRef.current = renderBlocks.length;
+
+        // Reset viewport window & measured cache when switching document or Read/Live coalescing mode
+        React.useEffect(() => {
+          visibleSetRef.current.clear();
+          measuredHeightsRef.current.clear();
+          setWindowRange({ start: 0, end: initialWindowEnd });
+        }, [resourceAddress, coalesceProse, initialWindowEnd]);
+
+        const registerBlockEl = React.useCallback((idx, el) => {
+          const map = blockElsRef.current;
+          const prev = map.get(idx);
+          if (prev === el) return;
+          if (prev) {
+            observerRef.current?.unobserve(prev);
+            map.delete(idx);
+            visibleSetRef.current.delete(idx);
+          }
+          if (el) {
+            map.set(idx, el);
+            observerRef.current?.observe(el);
+          }
+        }, []);
+
+        React.useEffect(() => {
+          if (!isVirtualized || !previewNode || typeof IntersectionObserver === 'undefined') {
+            observerRef.current = null;
+            return undefined;
+          }
+
+          let rafId = 0;
+          const flushWindow = () => {
+            rafId = 0;
+            const visible = visibleSetRef.current;
+            const total = renderBlocksLenRef.current;
+            if (visible.size === 0 || total === 0) return;
+
+            let minVis = total - 1;
+            let maxVis = 0;
+            for (const i of visible) {
+              if (i < minVis) minVis = i;
+              if (i > maxVis) maxVis = i;
+            }
+            const nextStart = Math.max(0, minVis - 12);
+            const nextEnd = Math.min(total - 1, maxVis + 12);
+            const cur = windowRangeRef.current;
+
+            // Avoid unmounting blocks while the user holds an active text selection inside preview
+            const sel = window.getSelection?.();
+            const hasSelection = Boolean(sel && !sel.isCollapsed && previewNode.contains(sel.anchorNode));
+            const targetStart = hasSelection ? Math.min(cur.start, nextStart) : nextStart;
+            const targetEnd = hasSelection ? Math.max(cur.end, nextEnd) : nextEnd;
+
+            const needUpdate =
+              targetStart < cur.start
+              || targetStart > cur.start + 6
+              || targetEnd > cur.end
+              || targetEnd < cur.end - 6;
+
+            if (!needUpdate) return;
+
+            // Record exact heights of blocks leaving the mounted window so scroll position stays rock-solid
+            const keys = blockKeysRef.current;
+            const els = blockElsRef.current;
+            const heights = measuredHeightsRef.current;
+            if (targetStart > cur.start) {
+              for (let k = cur.start; k < Math.min(targetStart, total); k += 1) {
+                const el = els.get(k);
+                if (el && el.offsetHeight > 0 && keys[k]) heights.set(keys[k], el.offsetHeight);
+              }
+            }
+            if (targetEnd < cur.end) {
+              for (let k = Math.max(0, targetEnd + 1); k <= Math.min(cur.end, total - 1); k += 1) {
+                const el = els.get(k);
+                if (el && el.offsetHeight > 0 && keys[k]) heights.set(keys[k], el.offsetHeight);
+              }
+            }
+
+            setWindowRange({ start: targetStart, end: targetEnd });
+          };
+
+          const obs = new IntersectionObserver(
+            (entries) => {
+              const visible = visibleSetRef.current;
+              for (const entry of entries) {
+                const rawIdx = entry.target.getAttribute('data-dms-block-idx');
+                const idx = Number(rawIdx);
+                if (!Number.isInteger(idx)) continue;
+                if (entry.isIntersecting) visible.add(idx);
+                else visible.delete(idx);
+              }
+              if (!rafId) rafId = window.requestAnimationFrame(flushWindow);
+            },
+            { root: previewNode, rootMargin: '900px 0px 900px 0px', threshold: 0 },
+          );
+
+          observerRef.current = obs;
+          for (const el of blockElsRef.current.values()) {
+            obs.observe(el);
+          }
+
+          return () => {
+            if (rafId) window.cancelAnimationFrame(rafId);
+            obs.disconnect();
+            if (observerRef.current === obs) observerRef.current = null;
+          };
+        }, [isVirtualized, previewNode]);
+
+        // Fallback heading anchor jump for offscreen/unmounted headings in virtualized documents
+        const handleJumpHeading = React.useCallback((targetHeading) => {
+          if (!targetHeading) return;
+          for (let i = 0; i < renderBlocks.length; i += 1) {
+            const raw = String(renderBlocks[i]?.raw || '');
+            const lines = raw.split('\n');
+            for (const line of lines) {
+              const hm = /^ {0,3}#{1,6}[ \t]+(.+)$/.exec(line);
+              if (!hm) continue;
+              const norm = hm[1].trim().toLowerCase().replace(/[-_\s]+/g, '');
+              if (norm === targetHeading || norm.includes(targetHeading)) {
+                const el = blockElsRef.current.get(i);
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                return;
+              }
+            }
+          }
+        }, [renderBlocks]);
 
         const notifyCommitted = () => {
           if (typeof onBlockCommitted === 'function') onBlockCommitted();
@@ -5984,81 +6738,102 @@ window.__ModuleLoader__.load({
           setActiveBlock({ index: idx, caretAt: 'end' });
         };
 
-        const renderBlockGutter = (idx, blk) => {
-          if (!editable) return null;
-          return h(
-            'div',
-            {
-              className: 'dms-block-gutter',
-              'data-open': openMenuIdx === idx ? 'true' : 'false',
-              onClick: (ev) => ev.stopPropagation(),
-            },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dms-gutter-btn',
-                title: t('addBlockBelow'),
-                onClick: () => insertFreshBlockAt(idx + 1, '/', true),
-              },
-              h(IconPlus, null),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dms-gutter-btn',
-                'data-drag': 'true',
-                draggable: true,
-                title: t('dragOrMenu'),
-                onDragStart: (ev) => {
-                  ev.dataTransfer.effectAllowed = 'move';
-                  try { ev.dataTransfer.setData('text/plain', String(idx)); } catch { /* ignore */ }
-                  setDragInfo({ fromIdx: idx, overIdx: idx, pos: 'above' });
-                  setOpenMenuIdx(null);
-                },
-                onDragEnd: () => setDragInfo(null),
-                onClick: () => setOpenMenuIdx((cur) => (cur === idx ? null : idx)),
-              },
-              h(IconGrip, null),
-            ),
-            openMenuIdx === idx &&
-              h(BlockActionMenu, {
-                blk,
-                t,
-                onClose: () => setOpenMenuIdx(null),
-                onQuoteBlock: typeof onQuoteExcerpt === 'function'
-                  ? () => {
-                      if (blk.kind === 'dsh-tool' && typeof onQuoteTool === 'function') {
-                        onQuoteTool({
-                          toolName: blk.toolName,
-                          title: blk.title || blk.toolName,
-                          src: blk.src,
-                          resolvedPath: blk.src ? resolveRelativePath(docPath, blk.src) : null,
-                          inlineJson: !blk.src ? blk.inlineCode : null,
-                          startLine: blk.startLine,
-                          endLine: blk.endLine,
-                        });
-                      } else {
-                        onQuoteExcerpt({
-                          text: blk.raw,
-                          startLine: blk.startLine,
-                          endLine: blk.endLine,
-                        });
-                      }
-                    }
-                  : undefined,
-                onInsertAbove: () => insertFreshBlockAt(idx, '/', true),
-                onInsertBelow: () => insertFreshBlockAt(idx + 1, '/', true),
-                onDuplicate: () => handleDuplicateBlock(idx),
-                onEditSource: () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }),
-                onConvert: (kind) => handleConvertBlock(idx, kind),
-                onDelete: () => handleDeleteBlock(idx),
-              }),
-          );
+        // Stable action ref so memoized StudioBlockRow children never invalidate on parent re-renders
+        const actionsRef = React.useRef(null);
+        actionsRef.current = {
+          hasQuoteExcerpt: typeof onQuoteExcerpt === 'function',
+          hasQuoteTool: typeof onQuoteTool === 'function',
+          notifyCommitted,
+          editBlock,
+          insertFreshBlockAt,
+          handleDeleteBlock,
+          handleDuplicateBlock,
+          handleConvertBlock,
+          handleApplySlash,
+          handleSplitBlock,
+          handleMergePrev,
+          handleDeleteEmpty,
+          handleProseClick,
+          save: () => { if (typeof onSave === 'function') onSave(); },
+          enablePlugins: () => { if (typeof onEnablePlugins === 'function') onEnablePlugins(); },
+          clearActiveBlock: () => setActiveBlock(null),
+          finishEditing: () => {
+            setActiveBlock(null);
+            notifyCommitted();
+          },
+          finishInlineEditing: (idx, raw) => {
+            if (String(raw || '').replace(/\u200b/g, '').trim() === '') {
+              handleDeleteBlock(idx);
+            } else {
+              setActiveBlock(null);
+              notifyCommitted();
+            }
+          },
+          movePrevBlock: (idx) => {
+            notifyCommitted();
+            if (idx > 0) setActiveBlock({ index: idx - 1, caretAt: 'end' });
+          },
+          moveNextBlock: (idx) => {
+            notifyCommitted();
+            if (idx + 1 < blocks.length) setActiveBlock({ index: idx + 1, caretAt: 'start' });
+            else setActiveBlock(null);
+          },
+          openSourceEditor: (idx) => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }),
+          toggleBlockMenu: (idx) => setOpenMenuIdx((cur) => (cur === idx ? null : idx)),
+          closeBlockMenu: () => setOpenMenuIdx(null),
+          onBlockDragStart: (ev, idx) => {
+            ev.dataTransfer.effectAllowed = 'move';
+            try { ev.dataTransfer.setData('text/plain', String(idx)); } catch { /* ignore */ }
+            setDragInfo({ fromIdx: idx, overIdx: idx, pos: 'above' });
+            setOpenMenuIdx(null);
+          },
+          onBlockDragEnd: () => setDragInfo(null),
+          onBlockDragOver: (ev, idx) => {
+            if (!dragInfo) return;
+            ev.preventDefault();
+            const rect = ev.currentTarget.getBoundingClientRect();
+            const pos = ev.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+            if (dragInfo.overIdx !== idx || dragInfo.pos !== pos) {
+              setDragInfo((prev) => (prev ? { ...prev, overIdx: idx, pos } : null));
+            }
+          },
+          onBlockDrop: (ev) => {
+            if (!dragInfo) return;
+            ev.preventDefault();
+            handleDropCommit();
+          },
+          handleChatFenceClick: (ev, idx) => {
+            if (!editable) return;
+            if (ev.target?.closest?.('a, button, .dms-block-gutter, .dms-popover-menu')) return;
+            const sel = window.getSelection?.();
+            if (sel && sel.toString().length > 0) return;
+            setActiveBlock({ index: idx, caretAt: 'end', forceSource: true });
+          },
+          quoteExcerpt: (payload) => { if (typeof onQuoteExcerpt === 'function') onQuoteExcerpt(payload); },
+          quoteTool: (payload) => { if (typeof onQuoteTool === 'function') onQuoteTool(payload); },
+          quoteBlock: (blk) => {
+            if (blk.kind === 'dsh-tool' && typeof onQuoteTool === 'function') {
+              onQuoteTool({
+                toolName: blk.toolName,
+                title: blk.title || blk.toolName,
+                src: blk.src,
+                resolvedPath: blk.src ? resolveRelativePath(docPath, blk.src) : null,
+                inlineJson: !blk.src ? blk.inlineCode : null,
+                startLine: blk.startLine,
+                endLine: blk.endLine,
+              });
+            } else if (typeof onQuoteExcerpt === 'function') {
+              onQuoteExcerpt({
+                text: blk.raw,
+                startLine: blk.startLine,
+                endLine: blk.endLine,
+              });
+            }
+          },
         };
 
         let toolCardCount = 0;
+        const isAnyDragging = Boolean(dragInfo);
 
         return h(
           'div',
@@ -6089,309 +6864,60 @@ window.__ModuleLoader__.load({
               },
               `❝ ${t('quoteToChat')}`,
             ),
-          blocks.map((blk, idx) => {
-            const isEditing = editable && activeBlock && activeBlock.index === idx;
+          renderBlocks.map((blk, idx) => {
+            const isEditing = editable && activeBlock !== null && activeBlock.index === idx;
+            const isMenuOpen = editable && openMenuIdx === idx;
+            const isDragging = dragInfo?.fromIdx === idx;
             const dropPos = dragInfo && dragInfo.overIdx === idx && dragInfo.fromIdx !== idx ? dragInfo.pos : undefined;
-            const dragHandlers = editable
-              ? {
-                  onDragOver: (ev) => {
-                    if (!dragInfo) return;
-                    ev.preventDefault();
-                    const rect = ev.currentTarget.getBoundingClientRect();
-                    const pos = ev.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
-                    if (dragInfo.overIdx !== idx || dragInfo.pos !== pos) {
-                      setDragInfo((prev) => (prev ? { ...prev, overIdx: idx, pos } : null));
-                    }
-                  },
-                  onDrop: (ev) => {
-                    if (!dragInfo) return;
-                    ev.preventDefault();
-                    handleDropCommit();
-                  },
-                }
-              : {};
+            const stableKey = blockKeys[idx];
+            const rowKey = isEditing ? `editing-block-${idx}` : stableKey;
 
-            const commonWrapperProps = {
-              className: 'dms-block-item',
-              'data-live-gutter': editable ? 'true' : 'false',
-              'data-dragging': dragInfo?.fromIdx === idx ? 'true' : undefined,
-              'data-drop-pos': dropPos,
-              'data-dms-line-start': blk.startLine,
-              'data-dms-line-end': blk.endLine,
-              ...dragHandlers,
-            };
-
-            // 1. Live Split Equation Editor when editing a $$...$$ math block (unless forceSource)
-            if (isEditing && blk.kind === 'prose' && blk.subkind === 'math' && !activeBlock.forceSource) {
-              return h(
-                'div',
-                { key: `math-edit-${idx}`, ...commonWrapperProps, 'data-editing': 'true' },
-                renderBlockGutter(idx, blk),
-                h(LiveMathBlockEditor, {
-                  value: blk.raw,
-                  resourceAddress,
-                  useResource,
-                  sessionId,
-                  useTabInfo,
-                  addResource,
-                  t,
-                  onChange: (nextVal) => editBlock(idx, nextVal, 'coalesce', false),
-                  onDone: () => {
-                    setActiveBlock(null);
-                    notifyCommitted();
-                  },
-                  onSave,
-                }),
-              );
-            }
-
-            // 1b. Visual Frontmatter Properties Editor ONLY while editing frontmatter (at rest, renders 100% native MarkdownBody!)
-            if (isEditing && blk.kind === 'prose' && blk.subkind === 'frontmatter' && !activeBlock.forceSource) {
-              return h(
-                'div',
-                { key: `fm-edit-${idx}`, ...commonWrapperProps, 'data-editing': 'true' },
-                renderBlockGutter(idx, blk),
-                h(VisualFrontmatterBlock, {
-                  raw: blk.raw,
-                  t,
-                  onCommit: (nextVal, mode, commitAfter) => editBlock(idx, nextVal, mode, commitAfter),
-                  onBlurSave: notifyCommitted,
-                  onDone: () => setActiveBlock(null),
-                  onEditRawSource: () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }),
-                }),
-              );
-            }
-
-            // 1c. Visual Notion-Style Grid Table Editor ONLY while editing table (at rest, renders 100% native MarkdownBody!)
-            if (isEditing && blk.kind === 'prose' && blk.subkind === 'table' && !activeBlock.forceSource) {
-              return h(
-                'div',
-                { key: `tbl-edit-${idx}`, ...commonWrapperProps, 'data-editing': 'true' },
-                renderBlockGutter(idx, blk),
-                h(VisualTableBlock, {
-                  raw: blk.raw,
-                  editable: true,
-                  interactive,
-                  initialCell: activeBlock.initialCell,
-                  resourceAddress,
-                  useResource,
-                  sessionId,
-                  useTabInfo,
-                  addResource,
-                  t,
-                  onCommit: (nextVal, mode, commitAfter) => editBlock(idx, nextVal, mode, commitAfter),
-                  onBlurSave: notifyCommitted,
-                  onDone: () => setActiveBlock(null),
-                  onQuoteTable: typeof onQuoteExcerpt === 'function'
-                    ? () => onQuoteExcerpt({ text: blk.raw, startLine: blk.startLine, endLine: blk.endLine })
-                    : undefined,
-                  onEditRawSource: () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }),
-                }),
-              );
-            }
-
-            // 2. Inline Block Editor (prose, headings, lists, quotes, fences, or forced source edit)
-            if (isEditing) {
-              const editorVal = blk.raw.replace(/\u200b/g, '');
-              return h(
-                'div',
-                { key: `edit-${idx}`, ...commonWrapperProps, 'data-editing': 'true' },
-                renderBlockGutter(idx, blk),
-                h(InlineBlockEditor, {
-                  value: editorVal,
-                  subkind: activeBlock.forceSource ? 'fence' : blk.subkind,
-                  caretAt: activeBlock.caretAt,
-                  initialSlash: activeBlock.initialSlash,
-                  t,
-                  onChange: (nextVal, mode) => editBlock(idx, nextVal === '' ? '\u200b' : nextVal, mode, false),
-                  onDone: () => {
-                    if (blk.raw.replace(/\u200b/g, '').trim() === '') {
-                      handleDeleteBlock(idx);
-                    } else {
-                      setActiveBlock(null);
-                      notifyCommitted();
-                    }
-                  },
-                  onSave,
-                  onMovePrev: () => {
-                    notifyCommitted();
-                    if (idx > 0) setActiveBlock({ index: idx - 1, caretAt: 'end' });
-                  },
-                  onMoveNext: () => {
-                    notifyCommitted();
-                    if (idx + 1 < blocks.length) setActiveBlock({ index: idx + 1, caretAt: 'start' });
-                    else setActiveBlock(null);
-                  },
-                  onSplitBlock: (before, after) => handleSplitBlock(idx, before, after),
-                  onMergePrev: () => handleMergePrev(idx),
-                  onDeleteEmpty: () => handleDeleteEmpty(idx),
-                  onApplySlashCommand: (cmd) => handleApplySlash(idx, cmd),
-                  onQuoteSelection: typeof onQuoteExcerpt === 'function'
-                    ? (selectedText) =>
-                        onQuoteExcerpt({
-                          text: selectedText,
-                          startLine: blk.startLine,
-                          endLine: blk.endLine,
-                        })
-                    : undefined,
-                }),
-              );
-            }
-
-            // 4a. HTML Comment Block (<!-- ... -->): hidden in Read/Split, subtle editable pill in Live
-            if (blk.kind === 'prose' && blk.subkind === 'comment') {
-              if (!editable) return null;
-              const rawLines = blk.raw.split('\n').map((l) => l.trim()).filter(Boolean);
-              const firstLine = (rawLines[0] || blk.raw).replace(/^<!--\s*/, '').replace(/\s*-->$/, '').trim() || '<!-- … -->';
-              const summary = rawLines.length > 1 ? `${firstLine} (+${rawLines.length - 1})` : firstLine;
-              return h(
-                'div',
-                {
-                  key: `comment-${idx}`,
-                  ...commonWrapperProps,
-                  'data-editable': 'true',
-                  onClick: (ev) => handleProseClick(ev, idx, blk),
-                },
-                renderBlockGutter(idx, blk),
-                h(
-                  'div',
-                  { className: 'dms-html-comment-pill', title: blk.raw },
-                  h('span', { className: 'dms-html-comment-badge' }, t('htmlCommentBadge')),
-                  h('span', { className: 'dms-html-comment-preview' }, summary),
-                ),
-              );
-            }
-
-            // 4b. Safe GitHub HTML Block (<p align="center">, <h1>, <img>, <a>, <details>, etc.)
-            if (blk.kind === 'prose' && blk.subkind === 'html') {
-              return h(
-                'div',
-                {
-                  key: `html-${idx}`,
-                  ...commonWrapperProps,
-                  'data-editable': editable ? 'true' : 'false',
-                  onClick: (ev) => handleProseClick(ev, idx, blk),
-                },
-                renderBlockGutter(idx, blk),
-                h(SafeHtmlBlock, {
-                  html: blk.raw,
-                  docPath,
-                  sessionId,
-                  previewElRef: localPreviewRef,
-                }),
-              );
-            }
-
-            // 5. Ordinary Prose / Heading / List / Quote / Math / Code block
-            if (blk.kind === 'prose') {
-              return h(
-                'div',
-                {
-                  key: `md-${idx}-${interactive ? 'plg' : 'static'}`,
-                  ...commonWrapperProps,
-                  'data-editable': editable ? 'true' : 'false',
-                  onClick: (ev) => handleProseClick(ev, idx, blk),
-                },
-                renderBlockGutter(idx, blk),
-                h(ProseChunk, {
-                  text: blk.raw,
-                  subkind: blk.subkind,
-                  isFirst: blk.isFirst,
-                  interactive,
-                  refDefSuffix,
-                  resourceAddress,
-                  useResource,
-                  sessionId,
-                  useTabInfo,
-                  addResource,
-                }),
-              );
-            }
-
-            // 6. Mirrored Chat Fence block (math, diff, patch, custom plugins)
-            if (blk.kind === 'chat-fence') {
-              if (!interactive) {
-                return h(
-                  'div',
-                  { key: `cf-off-${idx}-${blk.lang}`, ...commonWrapperProps },
-                  renderBlockGutter(idx, blk),
-                  h(PluginDisabledPlaceholder, {
-                    badge: blk.lang,
-                    title: blk.meta || '',
-                    raw: blk.raw,
-                    t,
-                    onEnablePlugins,
-                    onEditBlock: editable ? () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }) : undefined,
-                  }),
-                );
-              }
-              return h(
-                'div',
-                {
-                  key: `cf-${idx}-${blk.lang}`,
-                  ...commonWrapperProps,
-                  'data-editable': editable ? 'true' : 'false',
-                  onClick: (ev) => {
-                    if (!editable) return;
-                    if (ev.target?.closest?.('a, button, .dms-block-gutter, .dms-popover-menu')) return;
-                    const sel = window.getSelection?.();
-                    if (sel && sel.toString().length > 0) return;
-                    setActiveBlock({ index: idx, caretAt: 'end', forceSource: true });
-                  },
-                },
-                renderBlockGutter(idx, blk),
-                h(MirroredChatFenceBlock, {
-                  lang: blk.lang,
-                  code: blk.code,
-                  meta: blk.meta,
-                  sessionId,
-                  sharedStandardProps,
-                }),
-              );
-            }
-
-            // 7. Generic tool.call.toolview Bridge block (renders any installed DSH tool-view plugin)
-            if (blk.kind === 'dsh-tool') {
-              if (!interactive) {
-                return h(
-                  'div',
-                  { key: `tool-off-${idx}-${blk.toolName}`, ...commonWrapperProps },
-                  renderBlockGutter(idx, blk),
-                  h(PluginDisabledPlaceholder, {
-                    badge: `dsh-tool:${blk.toolName}`,
-                    title: blk.title || blk.src || '',
-                    raw: blk.raw,
-                    t,
-                    onEnablePlugins,
-                    onEditBlock: editable ? () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }) : undefined,
-                  }),
-                );
-              }
-              const eager = toolCardCount < 2;
+            let eagerToolMount = false;
+            if (blk.kind === 'dsh-tool' && interactive) {
+              eagerToolMount = toolCardCount < 2;
               toolCardCount += 1;
-              return h(
-                'div',
-                {
-                  key: `tool-${idx}-${blk.toolName}-${blk.src || ''}`,
-                  ...commonWrapperProps,
-                },
-                renderBlockGutter(idx, blk),
-                h(ToolViewBridgeBlock, {
-                  block: blk,
-                  index: idx,
-                  docPath,
-                  sessionId,
-                  revision,
-                  eagerMount: eager,
-                  t,
-                  sharedStandardProps,
-                  onEditBlock: editable ? () => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }) : undefined,
-                  onQuoteTool,
-                }),
-              );
             }
 
-            return null;
+            const isMounted =
+              !isVirtualized
+              || (idx >= windowRange.start && idx <= windowRange.end)
+              || isEditing
+              || isMenuOpen
+              || isDragging
+              || blk.kind === 'dsh-tool';
+
+            const placeholderHeight = measuredHeightsRef.current.get(stableKey) || estimateBlockHeight(blk);
+
+            return h(StudioBlockRow, {
+              key: rowKey,
+              blk,
+              idx,
+              isMounted,
+              placeholderHeight,
+              editable,
+              interactive,
+              isEditing,
+              editingMeta: isEditing ? activeBlock : null,
+              isMenuOpen,
+              isDragging,
+              dropPos,
+              isAnyDragging,
+              refDefSuffix,
+              docPath,
+              resourceAddress,
+              useResource,
+              sessionId,
+              useTabInfo,
+              addResource,
+              revision,
+              eagerToolMount,
+              t,
+              sharedStandardProps,
+              previewElRef: localPreviewRef,
+              actionsRef,
+              registerBlockEl,
+              onJumpHeading: handleJumpHeading,
+            });
           }),
           editable &&
             h(
@@ -6583,6 +7109,8 @@ window.__ModuleLoader__.load({
         const previewElRef = React.useRef(null);
         const workspaceRef = React.useRef(null);
         const editorLineMapRef = React.useRef({ text: null, width: 0, lines: [], paddingTop: 12 });
+        const anchorCacheRef = React.useRef(null);
+        const scrollSyncRafRef = React.useRef({ editor: 0, preview: 0 });
         const syncLockRef = React.useRef({ owner: null, until: 0 });
         const loadGenRef = React.useRef(0);
         const activeAbortRef = React.useRef(null);
@@ -6959,22 +7487,58 @@ window.__ModuleLoader__.load({
           return result;
         }, []);
 
-        // Invalidate cached mirror metrics when source/split pane resizes
+        // Invalidate cached mirror & anchor metrics when source/split pane resizes, and free mirror DOM off-mode
         React.useEffect(() => {
-          if (st.mode !== 'split' && st.mode !== 'source') return undefined;
+          anchorCacheRef.current = null;
+          if (st.mode !== 'split' && st.mode !== 'source') {
+            if (mirrorRef.current) mirrorRef.current.textContent = '';
+            editorLineMapRef.current = { text: null, width: 0, lines: [], paddingTop: 12 };
+            return undefined;
+          }
           const ta = textareaRef.current;
-          if (!ta || typeof ResizeObserver === 'undefined') return undefined;
+          const pv = previewElRef.current;
+          if (typeof ResizeObserver === 'undefined' || (!ta && !pv)) return undefined;
           const ro = new ResizeObserver(() => {
             editorLineMapRef.current = { text: null, width: 0, lines: [], paddingTop: 12 };
+            anchorCacheRef.current = null;
           });
-          ro.observe(ta);
-          return () => ro.disconnect();
+          if (ta) ro.observe(ta);
+          if (pv && st.mode === 'split') ro.observe(pv);
+          return () => {
+            ro.disconnect();
+            if (scrollSyncRafRef.current.editor) {
+              window.cancelAnimationFrame(scrollSyncRafRef.current.editor);
+              scrollSyncRafRef.current.editor = 0;
+            }
+            if (scrollSyncRafRef.current.preview) {
+              window.cancelAnimationFrame(scrollSyncRafRef.current.preview);
+              scrollSyncRafRef.current.preview = 0;
+            }
+          };
         }, [st.mode]);
 
         const buildContentAnchorPairs = React.useCallback((ta, pv, sourceText) => {
-          const taMax = Math.max(0, ta.scrollHeight - ta.clientHeight);
-          const pvMax = Math.max(0, pv.scrollHeight - pv.clientHeight);
+          const taScrollHeight = ta.scrollHeight;
+          const pvScrollHeight = pv.scrollHeight;
+          const taMax = Math.max(0, taScrollHeight - ta.clientHeight);
+          const pvMax = Math.max(0, pvScrollHeight - pv.clientHeight);
           if (taMax <= 0 || pvMax <= 0) return null;
+
+          const taWidth = ta.clientWidth;
+          const pvWidth = pv.clientWidth;
+          const cached = anchorCacheRef.current;
+          if (
+            cached
+            && cached.text === sourceText
+            && cached.taWidth === taWidth
+            && cached.pvWidth === pvWidth
+            && cached.taScrollHeight === taScrollHeight
+            && cached.pvScrollHeight === pvScrollHeight
+            && cached.taMax === taMax
+            && cached.pvMax === pvMax
+          ) {
+            return cached.result;
+          }
 
           const lineMap = ensureEditorLineOffsets(ta, sourceText);
           if (!lineMap || lineMap.lines.length === 0) return null;
@@ -7022,7 +7586,18 @@ window.__ModuleLoader__.load({
             pairs.push({ ed: taMax, pv: pvMax });
           }
 
-          return { pairs, taMax, pvMax };
+          const result = { pairs, taMax, pvMax };
+          anchorCacheRef.current = {
+            text: sourceText,
+            taWidth,
+            pvWidth,
+            taScrollHeight,
+            pvScrollHeight,
+            taMax,
+            pvMax,
+            result,
+          };
+          return result;
         }, [ensureEditorLineOffsets]);
 
         const interpolatePairs = (pairs, value, fromKey, toKey) => {
@@ -7048,34 +7623,42 @@ window.__ModuleLoader__.load({
 
         const syncEditorToPreview = React.useCallback(() => {
           if (st.mode !== 'split' || !st.syncScroll) return;
-          const now = performance.now();
-          if (syncLockRef.current.owner === 'preview' && now < syncLockRef.current.until) return;
-          const ta = textareaRef.current;
-          const pv = previewElRef.current;
-          if (!ta || !pv) return;
+          if (scrollSyncRafRef.current.editor) return;
+          scrollSyncRafRef.current.editor = window.requestAnimationFrame(() => {
+            scrollSyncRafRef.current.editor = 0;
+            const now = performance.now();
+            if (syncLockRef.current.owner === 'preview' && now < syncLockRef.current.until) return;
+            const ta = textareaRef.current;
+            const pv = previewElRef.current;
+            if (!ta || !pv) return;
 
-          const mapped = buildContentAnchorPairs(ta, pv, debouncedDraft);
-          if (!mapped) return;
+            const mapped = buildContentAnchorPairs(ta, pv, debouncedDraft);
+            if (!mapped) return;
 
-          syncLockRef.current = { owner: 'editor', until: now + 90 };
-          const targetPv = interpolatePairs(mapped.pairs, ta.scrollTop, 'ed', 'pv');
-          pv.scrollTop = Math.max(0, Math.min(mapped.pvMax, targetPv));
+            syncLockRef.current = { owner: 'editor', until: now + 90 };
+            const targetPv = interpolatePairs(mapped.pairs, ta.scrollTop, 'ed', 'pv');
+            pv.scrollTop = Math.max(0, Math.min(mapped.pvMax, targetPv));
+          });
         }, [st.mode, st.syncScroll, debouncedDraft, buildContentAnchorPairs]);
 
         const syncPreviewToEditor = React.useCallback(() => {
           if (st.mode !== 'split' || !st.syncScroll) return;
-          const now = performance.now();
-          if (syncLockRef.current.owner === 'editor' && now < syncLockRef.current.until) return;
-          const ta = textareaRef.current;
-          const pv = previewElRef.current;
-          if (!ta || !pv) return;
+          if (scrollSyncRafRef.current.preview) return;
+          scrollSyncRafRef.current.preview = window.requestAnimationFrame(() => {
+            scrollSyncRafRef.current.preview = 0;
+            const now = performance.now();
+            if (syncLockRef.current.owner === 'editor' && now < syncLockRef.current.until) return;
+            const ta = textareaRef.current;
+            const pv = previewElRef.current;
+            if (!ta || !pv) return;
 
-          const mapped = buildContentAnchorPairs(ta, pv, debouncedDraft);
-          if (!mapped) return;
+            const mapped = buildContentAnchorPairs(ta, pv, debouncedDraft);
+            if (!mapped) return;
 
-          syncLockRef.current = { owner: 'preview', until: now + 90 };
-          const targetEd = interpolatePairs(mapped.pairs, pv.scrollTop, 'pv', 'ed');
-          ta.scrollTop = Math.max(0, Math.min(mapped.taMax, targetEd));
+            syncLockRef.current = { owner: 'preview', until: now + 90 };
+            const targetEd = interpolatePairs(mapped.pairs, pv.scrollTop, 'pv', 'ed');
+            ta.scrollTop = Math.max(0, Math.min(mapped.taMax, targetEd));
+          });
         }, [st.mode, st.syncScroll, debouncedDraft, buildContentAnchorPairs]);
 
         // -------------------------------------------------------------------
@@ -7460,6 +8043,27 @@ window.__ModuleLoader__.load({
           }
         }, [tab.visible, activeDocPath, targetSessionId]);
 
+        const handleUpdateDraft = React.useCallback(
+          (nextDraft, mode = 'coalesce') => store.setDraft(tabKey, nextDraft, mode),
+          [tabKey],
+        );
+        const handleEnablePlugins = React.useCallback(() => {
+          writePref(INTERACTIVE_PREF_KEY, '1');
+          store.update(tabKey, { interactive: true });
+        }, [tabKey]);
+        const handleSaveDocument = React.useCallback(() => {
+          void saveDocument();
+        }, [saveDocument]);
+
+        const { lineCount, charCount, isDirty } = React.useMemo(() => {
+          const clean = st.draft ? st.draft.replace(/\u200b/g, '') : '';
+          return {
+            lineCount: countLinesFast(st.draft),
+            charCount: clean.length,
+            isDirty: clean !== st.text,
+          };
+        }, [st.draft, st.text]);
+
         if (st.loading && st.loadedPath !== resourceAddress) {
           return h('div', { className: 'dms-center-state' }, t('loading'));
         }
@@ -7480,10 +8084,6 @@ window.__ModuleLoader__.load({
             ),
           );
         }
-
-        const lineCount = st.draft ? st.draft.split('\n').length : 0;
-        const charCount = st.draft.replace(/\u200b/g, '').length;
-        const isDirty = st.draft.replace(/\u200b/g, '') !== st.text;
 
         return h(
           'div',
@@ -7649,6 +8249,7 @@ window.__ModuleLoader__.load({
                 markdown: st.mode === 'split' ? debouncedDraft : st.draft,
                 interactive: st.interactive,
                 editable: st.mode === 'live',
+                coalesceProse: st.mode === 'read',
                 docPath: activeDocPath,
                 resourceAddress,
                 useResource,
@@ -7660,15 +8261,12 @@ window.__ModuleLoader__.load({
                 sharedStandardProps,
                 previewRef: bindPreviewRef,
                 onPreviewScroll: syncPreviewToEditor,
-                onUpdateDraft: (nextDraft, mode = 'coalesce') => store.setDraft(tabKey, nextDraft, mode),
+                onUpdateDraft: handleUpdateDraft,
                 onBlockCommitted: scheduleBlockCommitSave,
                 onQuoteExcerpt: quoteExcerptToChat,
                 onQuoteTool: quoteToolToChat,
-                onEnablePlugins: () => {
-                  writePref(INTERACTIVE_PREF_KEY, '1');
-                  store.update(tabKey, { interactive: true });
-                },
-                onSave: () => { void saveDocument(); },
+                onEnablePlugins: handleEnablePlugins,
+                onSave: handleSaveDocument,
               }),
           ),
           h(
