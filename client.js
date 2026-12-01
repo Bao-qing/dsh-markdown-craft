@@ -1655,6 +1655,28 @@ window.__ModuleLoader__.load({
   font-weight: 600;
 }
 
+.dms-html-md-inline {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.dms-html-md-inline .dms-prose-chunk [data-document-markdown] {
+  padding: 0;
+}
+
+.dms-html-md-inline .dms-prose-chunk [data-document-markdown] > :first-child {
+  margin-top: 0;
+}
+
+.dms-html-md-inline .dms-prose-chunk [data-document-markdown] > :last-child {
+  margin-bottom: 0;
+}
+
+.dms-html-md-inline .dms-prose-chunk p {
+  margin: 0;
+}
+
 .dms-html-comment-pill {
   display: flex;
   align-items: center;
@@ -3838,6 +3860,28 @@ window.__ModuleLoader__.load({
       return count;
     }
 
+    function hasInlineRichMarkdown(text, opts = {}) {
+      const s = String(text || '');
+      if (!s) return false;
+      if (/\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/.test(s)) {
+        return true;
+      }
+      if (/\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`|\*[^*\s\n](?:[^*\n]*[^*\s\n])?\*/.test(s)) {
+        return true;
+      }
+      if (!opts.inLink && /\[[^\]\n]+\]\([^)\n]+\)/.test(s)) {
+        return true;
+      }
+      return false;
+    }
+
+    function extractSafeTextAlign(alignAttr, styleAttr) {
+      const a = String(alignAttr || '').trim().toLowerCase();
+      if (a === 'left' || a === 'center' || a === 'right') return a;
+      const m = /(?:^|;)\s*text-align\s*:\s*(left|center|right)\b/i.exec(String(styleAttr || ''));
+      return m ? m[1].toLowerCase() : undefined;
+    }
+
     function estimateBlockHeight(blk) {
       if (!blk) return 48;
       if (typeof blk.estimatedHeight === 'number' && Number.isFinite(blk.estimatedHeight) && blk.estimatedHeight > 0) {
@@ -4594,7 +4638,18 @@ window.__ModuleLoader__.load({
         return undefined;
       }
 
-      const SafeHtmlBlock = React.memo(function SafeHtmlBlock({ html, docPath, sessionId, previewElRef, onJumpHeading }) {
+      const SafeHtmlBlock = React.memo(function SafeHtmlBlock({
+        html,
+        docPath,
+        sessionId,
+        previewElRef,
+        onJumpHeading,
+        refDefSuffix,
+        resourceAddress,
+        useResource,
+        useTabInfo,
+        addResource,
+      }) {
         const handleAnchorClick = React.useCallback((ev, href) => {
           const val = String(href || '').trim();
           if (!val) return;
@@ -4656,19 +4711,53 @@ window.__ModuleLoader__.load({
           }
 
           let keyCounter = 0;
-          const walk = (node) => {
+          const CODE_HTML_TAGS = new Set(['code', 'pre', 'kbd']);
+          const walk = (node, inCode = false, inLink = false) => {
             if (!node) return null;
             if (node.nodeType === 3) {
-              return node.textContent;
+              const rawText = node.textContent || '';
+              if (!inCode && resourceAddress && useResource && hasInlineRichMarkdown(rawText, { inLink })) {
+                const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(rawText);
+                const lead = m ? m[1] : '';
+                const core = m ? m[2] : rawText;
+                const trail = m ? m[3] : '';
+                if (core) {
+                  const safeCore = !core.includes('\n')
+                    ? core.replace(/^([ \t]*)([-+])([ \t]+(?=\$))/, '$1\\$2$3')
+                    : core;
+                  const mdNode = h(
+                    'span',
+                    { key: ++keyCounter, className: 'dms-html-md-inline' },
+                    h(ProseChunk, {
+                      text: safeCore,
+                      subkind: 'html-inline',
+                      isFirst: false,
+                      interactive: false,
+                      refDefSuffix: refDefSuffix || '',
+                      resourceAddress,
+                      useResource,
+                      sessionId,
+                      useTabInfo,
+                      addResource,
+                    }),
+                  );
+                  if (!lead && !trail) return mdNode;
+                  return h(React.Fragment, { key: ++keyCounter }, lead || null, mdNode, trail || null);
+                }
+              }
+              return rawText;
             }
             if (node.nodeType !== 1) return null;
             const tag = node.tagName.toLowerCase();
             if (DROP_HTML_SUBTREE.has(tag)) return null;
 
+            const nextInCode = inCode || CODE_HTML_TAGS.has(tag);
+            const nextInLink = inLink || tag === 'a';
+
             const children = [];
             if (!VOID_HTML_TAGS.has(tag)) {
               for (const child of node.childNodes) {
-                const res = walk(child);
+                const res = walk(child, nextInCode, nextInLink);
                 if (res !== null && res !== undefined && res !== '') children.push(res);
               }
             }
@@ -4678,11 +4767,11 @@ window.__ModuleLoader__.load({
             }
 
             const props = { key: ++keyCounter };
-            const alignAttr = (node.getAttribute('align') || '').trim().toLowerCase();
-            if (tag === 'center') {
-              props.style = { textAlign: 'center' };
-            } else if (alignAttr === 'center' || alignAttr === 'left' || alignAttr === 'right') {
-              props.style = { textAlign: alignAttr };
+            const safeAlign = tag === 'center'
+              ? 'center'
+              : extractSafeTextAlign(node.getAttribute('align'), node.getAttribute('style'));
+            if (safeAlign) {
+              props.style = { textAlign: safeAlign };
             }
 
             const titleAttr = node.getAttribute('title');
@@ -4749,7 +4838,7 @@ window.__ModuleLoader__.load({
             if (res !== null && res !== undefined) nodes.push(res);
           }
           return nodes;
-        }, [html, docPath, handleAnchorClick]);
+        }, [html, docPath, handleAnchorClick, refDefSuffix, resourceAddress, useResource, sessionId, useTabInfo, addResource]);
 
         return h('div', { className: 'dms-html-block', 'data-dms-html': '' }, rendered);
       });
@@ -6628,6 +6717,11 @@ window.__ModuleLoader__.load({
               sessionId,
               previewElRef,
               onJumpHeading,
+              refDefSuffix,
+              resourceAddress,
+              useResource,
+              useTabInfo,
+              addResource,
             }),
           );
         }

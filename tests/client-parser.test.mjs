@@ -43,6 +43,8 @@ function loadPureClientHelpers() {
       makeTabKey,
       resolveDocumentPath,
       countLinesFast,
+      hasInlineRichMarkdown,
+      extractSafeTextAlign,
       estimateBlockHeight,
       DEFAULT_STUDIO_SETTINGS,
       STUDIO_SETTING_PRESETS,
@@ -486,5 +488,21 @@ describe('client.js large-document performance helpers', () => {
     const groupedBy4 = helpers.coalesceReadBlocks(blocks, true, { maxBlocks: 4 });
     assert.equal(groupedBy4.length, 3);
     assert.match(clientSource, /plugins\.bundle\.config/);
+  });
+
+  it('detects inline math/Markdown and safe text-align inside SafeHtmlBlock cells', () => {
+    assert.equal(helpers.hasInlineRichMarkdown('$ r(1,1) $'), true);
+    assert.equal(helpers.hasInlineRichMarkdown('8 $ \\downarrow $'), true);
+    assert.equal(helpers.hasInlineRichMarkdown('**重点** 与 `code`'), true);
+    assert.equal(helpers.hasInlineRichMarkdown('[link](https://example.com)'), true);
+    assert.equal(helpers.hasInlineRichMarkdown('[link](https://example.com)', { inLink: true }), false);
+    assert.equal(helpers.hasInlineRichMarkdown('状态\\动作'), false);
+    assert.equal(helpers.hasInlineRichMarkdown('-1.9'), false);
+    assert.equal(helpers.hasInlineRichMarkdown('price $5'), false);
+
+    assert.equal(helpers.extractSafeTextAlign('center', ''), 'center');
+    assert.equal(helpers.extractSafeTextAlign('', 'text-align: center; word-wrap: break-word;'), 'center');
+    assert.equal(helpers.extractSafeTextAlign('', 'color: red; text-align: RIGHT'), 'right');
+    assert.equal(helpers.extractSafeTextAlign('', 'text-align: expression(alert(1))'), undefined);
   });
 });
