@@ -4092,6 +4092,85 @@ window.__ModuleLoader__.load({
       return keys;
     }
 
+    const NON_CONTENT_BUILTIN_TOOLS = new Set([
+      'read', 'write', 'edit', 'apply_patch', 'str_replace_editor', 'glob', 'grep', 'read_image',
+      'bash', 'pwsh', 'gitbash_native', 'gitbash_to_native_path', 'working_directory',
+      'web_search', 'web_fetch', 'skill', 'todo_write', 'present',
+      'office_render', 'office_convert', 'office_recalculate',
+      'subagent', 'subagent_fork', 'send_message', 'wait_agent', 'list_agents', 'list_subagent_models',
+      'interrupt_agent', 'spawn_teammate',
+      'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
+      'job_list', 'job_output', 'job_kill', 'workflow', 'ralph',
+      'terminal_open', 'terminal_read', 'terminal_list', 'terminal_signal', 'terminal_close',
+      'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_trace',
+      'lsp', 'cordis_define', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self',
+      'memory_list', 'memory_read', 'memory_search', 'memory_write', 'memory_delete', 'memory_prune', 'memory_delete_all',
+      'schedule_list', 'schedule_view', 'schedule_create', 'schedule_edit', 'schedule_delete', 'schedule_update',
+      'create_goal', 'get_goal', 'update_goal', 'ask_user_question',
+      'plugin_manager', 'plugin_market', 'propose_action_card', 'session_title_tools',
+      'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+      'load_workspace_dependencies', 'import_chat', 'codex_subscription_preferences', 'rich_ui_validate',
+      'md_craft_export_note', 'md_studio_export_note',
+    ]);
+
+    const BUILTIN_TOOLVIEW_REGISTRANTS = new Set([
+      'WC',
+      'bash-toolview-sample',
+      'read-toolview',
+      'read-image-toolview',
+      'office-toolview',
+      'file-mutation-toolview',
+      'search-toolview',
+      'web-toolview',
+      'todo-toolview',
+      'details-toolview',
+      'ask-question-toolview',
+    ]);
+
+    function isCustomContentToolViewEntry(entry) {
+      if (!entry || typeof entry.component !== 'function') return false;
+      const key = entry.options?.key;
+      if (typeof key !== 'string' || !key) return false;
+      if (NON_CONTENT_BUILTIN_TOOLS.has(key) || key.startsWith('mcp__')) return false;
+      const locale = entry.locale ?? entry.options?.locale;
+      if (locale === 'conversation') return false;
+      const registrant = typeof entry.registrant === 'string' ? entry.registrant : '';
+      if (registrant && (BUILTIN_TOOLVIEW_REGISTRANTS.has(registrant) || registrant.startsWith('@deepseek-ai/'))) {
+        return false;
+      }
+      return true;
+    }
+
+    /**
+     * Sealed `ToolArgs` (`PartialArguments`) adapter for synthetic `ToolResultNode`
+     * blocks passed to `tool.call.toolview` renderers inside Markdown notes.
+     */
+    function createSyntheticToolArgs(parsedObj) {
+      const obj = parsedObj !== null && typeof parsedObj === 'object' && !Array.isArray(parsedObj)
+        ? parsedObj
+        : {};
+      const own = (key) => Object.prototype.hasOwnProperty.call(obj, key);
+      return {
+        closed: () => true,
+        keys: () => Object.keys(obj),
+        has: (key) => own(key),
+        complete: (key) => own(key),
+        stringLength: (key) => (own(key) && typeof obj[key] === 'string' ? obj[key].length : undefined),
+        stringExceeds: (key, maxLength) => {
+          if (!own(key) || typeof obj[key] !== 'string') return false;
+          const limit = Math.max(0, Math.floor(Number(maxLength) || 0));
+          return obj[key].length > limit;
+        },
+        text: (key) => (own(key) && typeof obj[key] === 'string' ? obj[key] : undefined),
+        textPrefix: (key, maxLength) => {
+          if (!own(key) || typeof obj[key] !== 'string') return undefined;
+          const limit = Math.max(1, Math.floor(Number(maxLength) || 1));
+          return obj[key].slice(0, limit);
+        },
+        value: (key) => (own(key) && typeof obj[key] !== 'string' ? obj[key] : undefined),
+      };
+    }
+
     // -----------------------------------------------------------------------
     // Reactive stores: per-tab studio state + global overlay state (tooltip & export modal)
     // -----------------------------------------------------------------------
@@ -4503,10 +4582,9 @@ window.__ModuleLoader__.load({
         const names = [];
         const seen = new Set();
         for (const e of activeList) {
-          if (!e || typeof e.component !== 'function') continue;
-          if (e.registrant === 'WC') continue;
+          if (!isCustomContentToolViewEntry(e)) continue;
           const k = e.options?.key;
-          if (typeof k === 'string' && k && !seen.has(k)) {
+          if (!seen.has(k)) {
             seen.add(k);
             names.push(k);
           }
@@ -5020,15 +5098,21 @@ window.__ModuleLoader__.load({
           if (!parsedCheck.ok) return null;
           return {
             kind: 'tool-result',
+            seq: 0,
+            time: 0,
             callId: stableCallId,
+            name: toolName,
+            args: createSyntheticToolArgs(parsedCheck.parsed),
             call: {
               name: toolName,
               argsRaw: rawJson,
               args: parsedCheck.parsed,
             },
+            callTime: null,
             meta: { ok: true },
             content: [],
             isError: false,
+            subCalls: [],
           };
         }, [parsedCheck.ok, parsedCheck.parsed, toolName, rawJson, stableCallId]);
 
@@ -5204,6 +5288,9 @@ window.__ModuleLoader__.load({
             () => Promise.resolve(undefined),
             { peek: () => undefined },
           );
+          const fallbackResolveFilePath = (filePath) => resolveRelativePath(docPath, filePath);
+          const fallbackContextMenu = () => ({ getTriggerProps: () => ({}) });
+          const fallbackRenderSlot = () => null;
           bodyNode = h(
             BlockErrorBoundary,
             {
@@ -5226,8 +5313,11 @@ window.__ModuleLoader__.load({
               block: syntheticBlock,
               sessionId,
               t: entryT,
-              openFile: openFileFallback,
-              loadImage: fallbackLoadImage,
+              useContextMenu: injectedProps.useContextMenu || sharedStandardProps.useContextMenu || fallbackContextMenu,
+              openFile: injectedProps.openFile || openFileFallback,
+              loadImage: injectedProps.loadImage || fallbackLoadImage,
+              resolveFilePath: injectedProps.resolveFilePath || fallbackResolveFilePath,
+              renderSlot: injectedProps.renderSlot || fallbackRenderSlot,
               useDisclosure: useBridgeDisclosure,
             }),
           );

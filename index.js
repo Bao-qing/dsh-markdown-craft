@@ -69,20 +69,26 @@ export const Config = Schema === null ? undefined : Schema.object({
   splitDebounceMs: Schema.natural().min(100).max(1500).default(DEFAULT_STUDIO_SETTINGS.splitDebounceMs).volatile(),
 });
 
-// Built-in workspace/control tools that are not visual content cards when exporting without an explicit tool allowlist
+// Built-in workspace/control tools that are not visual content cards when exporting notes
 const NON_CONTENT_BUILTIN_TOOLS = new Set([
-  'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'read_image',
-  'bash', 'gitbash_native', 'gitbash_to_native_path', 'working_directory',
+  'read', 'write', 'edit', 'apply_patch', 'str_replace_editor', 'glob', 'grep', 'read_image',
+  'bash', 'pwsh', 'gitbash_native', 'gitbash_to_native_path', 'working_directory',
   'web_search', 'web_fetch', 'skill', 'todo_write', 'present',
+  'office_render', 'office_convert', 'office_recalculate',
   'subagent', 'subagent_fork', 'send_message', 'wait_agent', 'list_agents', 'list_subagent_models',
-  'job_list', 'job_output', 'job_kill', 'workflow',
+  'interrupt_agent', 'spawn_teammate',
+  'team_task_create', 'team_task_get', 'team_task_update', 'team_task_list',
+  'job_list', 'job_output', 'job_kill', 'workflow', 'ralph',
+  'terminal_open', 'terminal_read', 'terminal_list', 'terminal_signal', 'terminal_close',
+  'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_trace',
+  'lsp', 'cordis_define', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self',
   'memory_list', 'memory_read', 'memory_search', 'memory_write', 'memory_delete', 'memory_prune', 'memory_delete_all',
-  'schedule_list', 'schedule_view', 'schedule_create', 'schedule_edit',
+  'schedule_list', 'schedule_view', 'schedule_create', 'schedule_edit', 'schedule_delete', 'schedule_update',
   'create_goal', 'get_goal', 'update_goal', 'ask_user_question',
-  'plugin_manager', 'cordis_inspect_list', 'cordis_inspect_query', 'session_title_tools',
+  'plugin_manager', 'plugin_market', 'propose_action_card', 'session_title_tools',
   'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
-  'load_workspace_dependencies', 'import_chat', 'codex_subscription_preferences',
-  'md_craft_export_note',
+  'load_workspace_dependencies', 'import_chat', 'codex_subscription_preferences', 'rich_ui_validate',
+  'md_craft_export_note', 'md_studio_export_note',
 ]);
 
 function isObj(v) {
@@ -185,6 +191,343 @@ function toWorkspaceRelPath(baseCwd, absPath) {
     return path.relative(normBase, normTarget).replace(/\\/g, '/');
   }
   return absPath;
+}
+
+function isSameDirectory(dirA, dirB) {
+  const a = path.resolve(dirA);
+  const b = path.resolve(dirB);
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function rebaseSingleDestination(rawDest, sourceDir, targetDir, options = {}) {
+  const dest = String(rawDest || '');
+  if (!dest) return null;
+  // Leave anchors, query-only refs, protocol-relative URLs, URI schemes, and absolute paths untouched
+  if (dest.startsWith('#') || dest.startsWith('?') || dest.startsWith('//')) return null;
+  const isWinDrive = /^[A-Za-z]:[/\\]/.test(dest);
+  if (isWinDrive || dest.startsWith('/') || dest.startsWith('\\')) return null;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(dest)) return null;
+
+  const suffixIdx = dest.search(/[?#]/);
+  const rawPath = suffixIdx === -1 ? dest : dest.slice(0, suffixIdx);
+  const suffix = suffixIdx === -1 ? '' : dest.slice(suffixIdx);
+  if (!rawPath) return null;
+
+  let decodedPath = rawPath;
+  let wasPercentEncoded = false;
+  if (rawPath.includes('%')) {
+    try {
+      const dec = decodeURIComponent(rawPath);
+      if (dec !== rawPath) {
+        decodedPath = dec;
+        wasPercentEncoded = true;
+      }
+    } catch {
+      decodedPath = rawPath;
+    }
+  }
+
+  const absTarget = path.resolve(sourceDir, decodedPath);
+  let rel = path.relative(targetDir, absTarget).replace(/\\/g, '/');
+  if (!rel) rel = '.';
+
+  if (options.forHtmlAttr) {
+    const outPath = wasPercentEncoded ? rel.replace(/ /g, '%20') : rel;
+    const combined = `${outPath}${suffix}`;
+    return combined === dest ? null : combined;
+  }
+
+  const needsAngles = Boolean(options.hadAngleBrackets) || /[\s()<>]/.test(rel);
+  if (needsAngles && !/[\r\n>]/.test(rel)) {
+    const wrapped = `<${rel}${suffix}>`;
+    const orig = options.hadAngleBrackets ? `<${dest}>` : dest;
+    return wrapped === orig ? null : wrapped;
+  }
+  const safePath = wasPercentEncoded || /\s/.test(rel) ? rel.replace(/ /g, '%20') : rel;
+  const combined = `${safePath}${suffix}`;
+  return combined === dest ? null : combined;
+}
+
+function rebaseHtmlMediaTag(tagText, sourceDir, targetDir) {
+  return tagText.replace(
+    /(\s(?:src|href|poster)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+    (full, prefix, dq, sq) => {
+      const quote = dq !== undefined ? '"' : "'";
+      const val = dq !== undefined ? dq : sq;
+      const rebased = rebaseSingleDestination(val.trim(), sourceDir, targetDir, { forHtmlAttr: true });
+      if (rebased === null) return full;
+      return `${prefix}${quote}${rebased}${quote}`;
+    },
+  );
+}
+
+function parseOptionalLinkTitle(line, startIdx) {
+  let p = startIdx;
+  const len = line.length;
+  while (p < len && (line[p] === ' ' || line[p] === '\t')) p += 1;
+  if (p < len && line[p] === ')') return p;
+  if (p >= len) return -1;
+  const q = line[p];
+  const closeChar = q === '"' ? '"' : q === "'" ? "'" : q === '(' ? ')' : null;
+  if (!closeChar) return -1;
+  p += 1;
+  while (p < len) {
+    if (line[p] === '\\' && p + 1 < len) {
+      p += 2;
+      continue;
+    }
+    if (line[p] === closeChar) {
+      p += 1;
+      while (p < len && (line[p] === ' ' || line[p] === '\t')) p += 1;
+      return p < len && line[p] === ')' ? p : -1;
+    }
+    p += 1;
+  }
+  return -1;
+}
+
+function rebaseLineRelativePaths(line, sourceDir, targetDir) {
+  if (!line || (!line.includes('](') && !line.includes('<') && !/^\s*\[/.test(line))) {
+    return line;
+  }
+
+  // Reference-style link/image definition: [id]: <dest> "title" or [id]: dest
+  const refDefMatch = line.match(/^( {0,3}\[[^\]\n]+\]:[ \t]*)(<([^>\n]*)>|([^\s]+))(.*)$/);
+  if (refDefMatch) {
+    const [, lead, fullDest, angled, bare, rest] = refDefMatch;
+    const hadAngleBrackets = angled !== undefined;
+    const rawDest = hadAngleBrackets ? angled : bare;
+    const rebased = rebaseSingleDestination(rawDest, sourceDir, targetDir, { hadAngleBrackets });
+    if (rebased !== null) {
+      return `${lead}${rebased}${rest}`;
+    }
+    return line;
+  }
+
+  let out = '';
+  let i = 0;
+  const len = line.length;
+
+  while (i < len) {
+    const ch = line[i];
+
+    // Escaped character
+    if (ch === '\\' && i + 1 < len) {
+      out += line.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+
+    // Inline code span (`...`, ``...``, etc.)
+    if (ch === '`') {
+      let tickEnd = i;
+      while (tickEnd < len && line[tickEnd] === '`') tickEnd += 1;
+      const tickLen = tickEnd - i;
+      const delim = line.slice(i, tickEnd);
+      let search = tickEnd;
+      let matchIdx = -1;
+      while (search < len) {
+        const cand = line.indexOf(delim, search);
+        if (cand === -1) break;
+        const prevIsTick = cand > 0 && line[cand - 1] === '`';
+        const nextIsTick = cand + tickLen < len && line[cand + tickLen] === '`';
+        if (!prevIsTick && !nextIsTick) {
+          matchIdx = cand;
+          break;
+        }
+        search = cand + 1;
+      }
+      if (matchIdx !== -1) {
+        out += line.slice(i, matchIdx + tickLen);
+        i = matchIdx + tickLen;
+      } else {
+        out += delim;
+        i = tickEnd;
+      }
+      continue;
+    }
+
+    // Single-line display math $$...$$ or Pandoc-style inline math $...$
+    if (ch === '$') {
+      if (line[i + 1] === '$') {
+        const closeIdx = line.indexOf('$$', i + 2);
+        if (closeIdx !== -1) {
+          out += line.slice(i, closeIdx + 2);
+          i = closeIdx + 2;
+          continue;
+        }
+      } else if (i + 1 < len && !/\s/.test(line[i + 1])) {
+        let j = i + 1;
+        let closed = -1;
+        while (j < len) {
+          if (line[j] === '\\' && j + 1 < len) {
+            j += 2;
+            continue;
+          }
+          if (line[j] === '$' && line[j - 1] !== ' ' && line[j - 1] !== '\t' && !/\d/.test(line[j + 1] || '')) {
+            closed = j;
+            break;
+          }
+          j += 1;
+        }
+        if (closed !== -1) {
+          out += line.slice(i, closed + 1);
+          i = closed + 1;
+          continue;
+        }
+      }
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    // Inline Markdown link/image destination: ](...)
+    if (ch === ']' && line[i + 1] === '(') {
+      let p = i + 2;
+      const wsStart = p;
+      while (p < len && (line[p] === ' ' || line[p] === '\t')) p += 1;
+      const wsLead = line.slice(wsStart, p);
+
+      let hadAngleBrackets = false;
+      let rawDest = '';
+      let destValid = false;
+
+      if (p < len && line[p] === '<') {
+        hadAngleBrackets = true;
+        let q = p + 1;
+        while (q < len) {
+          if (line[q] === '\\' && q + 1 < len) {
+            q += 2;
+            continue;
+          }
+          if (line[q] === '>') {
+            rawDest = line.slice(p + 1, q);
+            p = q + 1;
+            destValid = true;
+            break;
+          }
+          q += 1;
+        }
+      } else {
+        const destStart = p;
+        let parenDepth = 0;
+        while (p < len) {
+          const c = line[p];
+          if (c === '\\' && p + 1 < len) {
+            p += 2;
+            continue;
+          }
+          if (c === ' ' || c === '\t') break;
+          if (c === '(') {
+            parenDepth += 1;
+            p += 1;
+            continue;
+          }
+          if (c === ')') {
+            if (parenDepth === 0) break;
+            parenDepth -= 1;
+            p += 1;
+            continue;
+          }
+          p += 1;
+        }
+        if (p > destStart) {
+          rawDest = line.slice(destStart, p);
+          destValid = true;
+        }
+      }
+
+      if (destValid) {
+        const closeParen = parseOptionalLinkTitle(line, p);
+        if (closeParen !== -1) {
+          const afterDest = line.slice(p, closeParen + 1);
+          const rebased = rebaseSingleDestination(rawDest, sourceDir, targetDir, { hadAngleBrackets });
+          if (rebased !== null) {
+            out += `](${wsLead}${rebased}${afterDest}`;
+            i = closeParen + 1;
+            continue;
+          }
+          out += line.slice(i, closeParen + 1);
+          i = closeParen + 1;
+          continue;
+        }
+      }
+
+      out += '](';
+      i += 2;
+      continue;
+    }
+
+    // Inline HTML media/link tag: <img ...>, <a ...>, <source ...>, <video ...>, <audio ...>
+    if (ch === '<') {
+      const rest = line.slice(i);
+      const htmlTag = rest.match(/^<(?:img|a|source|video|audio)(?=[\s/])[^>]*>/i);
+      if (htmlTag) {
+        out += rebaseHtmlMediaTag(htmlTag[0], sourceDir, targetDir);
+        i += htmlTag[0].length;
+        continue;
+      }
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+/**
+ * Rebase relative local file/image destinations in exported Markdown from the
+ * source session working directory (`sourceDir`) to the destination note's
+ * directory (`targetDir`), leaving code fences, inline code, LaTeX math,
+ * external URLs, anchors, and absolute paths untouched.
+ */
+export function rebaseMarkdownRelativePaths(markdown, sourceDir, targetDir) {
+  if (!markdown || !sourceDir || !targetDir) return markdown;
+  if (isSameDirectory(sourceDir, targetDir)) return markdown;
+
+  const lines = String(markdown).split('\n');
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let inDisplayMath = false;
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
+    const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fenceMatch) {
+      if (!inFence && !inDisplayMath) {
+        inFence = true;
+        fenceChar = fenceMatch[1][0];
+        fenceLen = fenceMatch[1].length;
+      } else if (inFence && fenceMatch[1][0] === fenceChar && fenceMatch[1].length >= fenceLen && fenceMatch[2].trim() === '') {
+        inFence = false;
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    const trimmed = line.trim();
+    if (!inDisplayMath && /^ {0,3}\$\$[ \t]*$/.test(line)) {
+      inDisplayMath = true;
+      continue;
+    }
+    if (!inDisplayMath && /^ {0,3}\$\$/.test(line)) {
+      const firstOpen = line.indexOf('$$');
+      if (line.indexOf('$$', firstOpen + 2) === -1) {
+        inDisplayMath = true;
+        continue;
+      }
+    }
+    if (inDisplayMath) {
+      if (trimmed.endsWith('$$')) inDisplayMath = false;
+      continue;
+    }
+
+    lines[idx] = rebaseLineRelativePaths(line, sourceDir, targetDir);
+  }
+
+  return lines.join('\n');
 }
 
 export function apply(ctx, config) {
@@ -578,10 +921,13 @@ export function apply(ctx, config) {
 
     const isExportableTool = (toolName) => {
       if (!toolName || typeof toolName !== 'string') return false;
+      if (NON_CONTENT_BUILTIN_TOOLS.has(toolName) || toolName.startsWith('mcp__')) {
+        return false;
+      }
       if (allowedToolsSet && allowedToolsSet.size > 0) {
         return allowedToolsSet.has(toolName);
       }
-      return !NON_CONTENT_BUILTIN_TOOLS.has(toolName) && !toolName.startsWith('mcp__');
+      return true;
     };
 
     const turnsMap = new Map();
@@ -767,7 +1113,8 @@ export function apply(ctx, config) {
     }
 
     const writeSessionId = outputSessionId || sessionId;
-    const baseCwd = outputSessionId ? resolveSessionCwd(outputSessionId) : (loaded.cwd || resolveSessionCwd(sessionId));
+    const sourceCwd = loaded.cwd || resolveSessionCwd(sessionId);
+    const baseCwd = outputSessionId ? resolveSessionCwd(outputSessionId) : sourceCwd;
     const sessionTitle = explicitTitle || extractSessionTitle(sorted, `note-${formatDateTag()}`);
     let resolvedTargetPath;
     if (targetPath && typeof targetPath === 'string' && targetPath.trim()) {
@@ -790,6 +1137,7 @@ export function apply(ctx, config) {
       resolvedTargetPath = candidate;
     }
 
+    const noteDir = path.dirname(resolvedTargetPath);
     const noteSlug = sanitizeFilename(path.basename(resolvedTargetPath, path.extname(resolvedTargetPath)), 'note');
     const promptPrefix = String(locale).toLowerCase().startsWith('en') ? '**Prompt**: ' : '**提问**：';
     const threshold = typeof externalThresholdChars === 'number' && externalThresholdChars >= 0
@@ -816,14 +1164,15 @@ export function apply(ctx, config) {
 
       for (const item of chosen) {
         if (item.kind === 'user') {
+          const rebasedUser = rebaseMarkdownRelativePaths(item.text, sourceCwd, noteDir);
           const headingLine = item.text.split('\n')[0].slice(0, 80);
           if (hasMultiTurns) {
-            segments.push(`## ${headingLine}\n\n> ${promptPrefix}${item.text.replace(/\n/g, '\n> ')}`);
+            segments.push(`## ${headingLine}\n\n> ${promptPrefix}${rebasedUser.replace(/\n/g, '\n> ')}`);
           } else {
-            segments.push(`> ${promptPrefix}${item.text.replace(/\n/g, '\n> ')}`);
+            segments.push(`> ${promptPrefix}${rebasedUser.replace(/\n/g, '\n> ')}`);
           }
         } else if (item.kind === 'assistant-text') {
-          segments.push(item.text);
+          segments.push(rebaseMarkdownRelativePaths(item.text, sourceCwd, noteDir));
         } else if (item.kind === 'tool-card') {
           exportedTools += 1;
           const prettyJson = JSON.stringify(item.payloadObj, null, 2);

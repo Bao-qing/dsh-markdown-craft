@@ -51,6 +51,8 @@ function loadPureClientHelpers() {
       normalizeStudioSettings,
       coalesceReadBlocks,
       assignStableBlockKeys,
+      isCustomContentToolViewEntry,
+      createSyntheticToolArgs,
       createTabStore,
     };
   `;
@@ -504,5 +506,33 @@ describe('client.js large-document performance helpers', () => {
     assert.equal(helpers.extractSafeTextAlign('', 'text-align: center; word-wrap: break-word;'), 'center');
     assert.equal(helpers.extractSafeTextAlign('', 'color: red; text-align: RIGHT'), 'right');
     assert.equal(helpers.extractSafeTextAlign('', 'text-align: expression(alert(1))'), undefined);
+  });
+
+  it('filters built-in conversation/housekeeping toolviews and builds sealed ToolArgs adapters', () => {
+    const comp = () => null;
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, locale: 'conversation', registrant: 'search-toolview', options: { key: 'glob' } }), false);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, locale: 'conversation', registrant: 'read-image-toolview', options: { key: 'read_image' } }), false);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, registrant: '@deepseek-ai/dsh-client-ui-skill', options: { key: 'skill' } }), false);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, registrant: 'custom-plugin', options: { key: 'glob' } }), false);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, registrant: 'custom-plugin', options: { key: 'mcp__matlab__run' } }), false);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, registrant: 'dsh-intelligent-ui', options: { key: 'ui_render' } }), true);
+    assert.equal(helpers.isCustomContentToolViewEntry({ component: comp, registrant: 'dsh-intelligent-ui', options: { key: 'ui_render_widget' } }), true);
+
+    const args = helpers.createSyntheticToolArgs({ pattern: 'dqn_*', count: 3, nested: { ok: true } });
+    assert.equal(args.closed(), true);
+    assert.deepEqual(args.keys(), ['pattern', 'count', 'nested']);
+    assert.equal(args.has('pattern'), true);
+    assert.equal(args.complete('pattern'), true);
+    assert.equal(args.has('missing'), false);
+    assert.equal(args.complete('missing'), false);
+    assert.equal(args.text('pattern'), 'dqn_*');
+    assert.equal(args.text('count'), undefined);
+    assert.equal(args.textPrefix('pattern', 3), 'dqn');
+    assert.equal(args.stringLength('pattern'), 5);
+    assert.equal(args.stringExceeds('pattern', 4), true);
+    assert.equal(args.stringExceeds('pattern', 5), false);
+    assert.equal(args.value('count'), 3);
+    assert.deepEqual(args.value('nested'), { ok: true });
+    assert.equal(args.value('pattern'), undefined);
   });
 });

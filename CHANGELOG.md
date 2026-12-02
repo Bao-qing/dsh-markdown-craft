@@ -2,6 +2,13 @@
 
 All notable changes to `dsh-markdown-craft` (formerly `dsh-markdown-studio`) are documented in this file.
 
+## [0.6.1] - 2026-12-02
+
+### Fixed
+- **Exported notes lost their images and GIFs**: relative image/link destinations authored in the source session (e.g. `![...](<dqn_cartpole_animation.gif>)`, `[dqn_cartpole_demo.m:64-70](<dqn_cartpole_demo.m#L64-L70>)`) stayed relative to the session working directory while the note is written to `notes/`, so they 404'd and degraded to italic alt text. Export now rebases relative destinations from the source session directory to the destination note's directory (`new rebaseMarkdownRelativePaths`), covering inline Markdown images/links, reference-style definitions, and `<img>`/`<a>`/`<video>`/`<audio>`/`<source>` HTML tags, while leaving code fences, inline code, LaTeX math, external URLs, anchors, and absolute paths untouched.
+- **Operational tools leaked into notes as `dsh-tool:*` cards**: `glob` and `read_image` were exported as ```` ```dsh-tool:glob ```` / ```` ```dsh-tool:read_image ```` blocks. The client's built-in view filter relied on the stale `registrant === 'WC'` check, but DSH registers built-in toolviews as separate sub-plugins (`search-toolview`, `read-image-toolview`, ...) under the `conversation` locale, so they were collected into the `allowedTools` allowlist; the Host then returned early on that allowlist and skipped its own built-in denylist. Both sides now filter consistently: the client uses `isCustomContentToolViewEntry` (built-in tool names, `mcp__*`, `conversation` locale, and built-in registrants such as `@deepseek-ai/*` and `*-toolview` are excluded), and the Host applies `NON_CONTENT_BUILTIN_TOOLS` / `mcp__*` before honoring any allowlist. The denylist also gained the rest of the current built-in tool surface (office, terminal, team task, session query, lsp, pwsh, ralph, schedule delete/update, ...).
+- **`dsh-tool:*` bridge blocks crashed with `Cannot read properties of undefined (reading 'text' / 'complete')`**: the synthetic `block` passed to `tool.call.toolview` renderers lacked the `ToolArgs`/`PartialArguments` view (`text`, `complete`, `has`, `stringLength`, ...) and the `name` / `seq` / `time` / `callTime` / `subCalls` fields that the newer `ToolResultNode` contract requires. Added `createSyntheticToolArgs` as a sealed adapter, completed the synthetic node shape, and moved the safe fallbacks for `useContextMenu` / `openFile` / `loadImage` / `resolveFilePath` / `renderSlot` behind the injected implementations so injected props are no longer overwritten. Existing notes that still contain legacy `dsh-tool:glob` / `dsh-tool:read_image` blocks now render instead of throwing.
+
 ## [0.6.0] - 2026-12-01
 
 ### Changed

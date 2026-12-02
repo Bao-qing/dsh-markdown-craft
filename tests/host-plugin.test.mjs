@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
-import { apply } from '../index.js';
+import { apply, rebaseMarkdownRelativePaths } from '../index.js';
 
 function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
   let routeHandler = null;
@@ -299,5 +299,109 @@ describe('index.js Host plugin routes & agent tool', () => {
     assert.equal(postRes.json.settings.keepMounted, true);
     assert.equal(savedEntryConfig.existingFlag, true);
     assert.equal(savedEntryConfig.overscanBlocks, 40);
+  });
+
+  it('always excludes built-in operational tools (glob, read_image, mcp__) even when passed in allowedTools', async () => {
+    const events = [
+      { seq: 1, type: 'session/title', data: { title: 'RL Study' } },
+      { seq: 2, type: 'turn/start', data: { turn: 1 } },
+      { seq: 3, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Run simulation' }] } },
+      { seq: 4, type: 'tool/call', data: { turn: 1, callId: 'c-glob', name: 'glob', arguments: JSON.stringify({ pattern: '*' }) } },
+      { seq: 5, type: 'tool/result', data: { turn: 1, callId: 'c-glob', message: { source: { callId: 'c-glob' }, isError: false }, meta: { ok: true } } },
+      { seq: 6, type: 'tool/call', data: { turn: 1, callId: 'c-img', name: 'read_image', arguments: JSON.stringify({ file_path: 'plot.png' }) } },
+      { seq: 7, type: 'tool/result', data: { turn: 1, callId: 'c-img', message: { source: { callId: 'c-img' }, isError: false }, meta: { ok: true } } },
+      { seq: 8, type: 'tool/call', data: { turn: 1, callId: 'c-mcp', name: 'mcp__matlab__run', arguments: JSON.stringify({ code: '1+1' }) } },
+      { seq: 9, type: 'tool/result', data: { turn: 1, callId: 'c-mcp', message: { source: { callId: 'c-mcp' }, isError: false }, meta: { ok: true } } },
+      { seq: 10, type: 'tool/call', data: { turn: 1, callId: 'c-viz', name: 'ui_render', arguments: JSON.stringify({ title: 'Chart', root: 'c' }) } },
+      { seq: 11, type: 'tool/result', data: { turn: 1, callId: 'c-viz', message: { source: { callId: 'c-viz' }, isError: false }, meta: { ok: true } } },
+      {
+        seq: 12,
+        type: 'assistant/message',
+        data: {
+          turn: 1,
+          message: {
+            id: 'msg-rl',
+            content: [
+              { type: 'tool-call', id: 'c-glob' },
+              { type: 'tool-call', id: 'c-img' },
+              { type: 'tool-call', id: 'c-mcp' },
+              { type: 'tool-call', id: 'c-viz' },
+              { type: 'text', text: 'Done!\n\n![DQN 动图](<dqn_cartpole_animation.gif>)\n\nSee [code](<dqn_cartpole_demo.m#L64-L70>).' },
+            ],
+          },
+        },
+      },
+    ];
+
+    const { callApi } = createMockContext(tmpDir, events);
+
+    // Even if a client sends glob / read_image / mcp__matlab__run in tools=, only ui_render survives
+    const turnsRes = await callApi('GET', '/turns?sessionId=sess-demo&tools=glob,read_image,mcp__matlab__run,ui_render');
+    assert.equal(turnsRes.status, 200);
+    const items = turnsRes.json.turns[0].items;
+    assert.deepEqual(items.map((x) => x.toolName || x.kind), ['user', 'ui_render', 'assistant-text']);
+
+    const exportRes = await callApi('POST', '/export-turn', {
+      sessionId: 'sess-demo',
+      exportAll: true,
+      allowedTools: ['glob', 'read_image', 'mcp__matlab__run', 'ui_render'],
+      targetPath: 'notes/rl-study.md',
+    });
+    assert.equal(exportRes.status, 200);
+    assert.equal(exportRes.json.exportedTools, 1);
+
+    const exported = await readFile(path.join(tmpDir, 'notes/rl-study.md'), 'utf8');
+    assert.ok(!exported.includes('dsh-tool:glob'));
+    assert.ok(!exported.includes('dsh-tool:read_image'));
+    assert.ok(!exported.includes('dsh-tool:mcp__matlab__run'));
+    assert.match(exported, /```dsh-tool:ui_render/);
+    // Relative image & code link paths are rebased from workspace root to notes/
+    assert.ok(exported.includes('![DQN 动图](<../dqn_cartpole_animation.gif>)'));
+    assert.ok(exported.includes('[code](<../dqn_cartpole_demo.m#L64-L70>)'));
+  });
+
+  it('rebases relative Markdown images, links, ref definitions, and HTML tags while preserving code, math, and URLs', () => {
+    const srcDir = path.join(tmpDir, 'course');
+    const noteDir = path.join(srcDir, 'notes');
+
+    const md = [
+      '![Results](<dqn_cartpole_results.png>)',
+      '![GIF](dqn_cartpole_animation.gif "Live")',
+      '[Slide](<6 智能控制-强化学习与控制.pdf_by_PaddleOCR-VL-1.6.md#L317>)',
+      '[![Badge](assets/icon.png)](docs/guide.md)',
+      '<img src="dqn_cartpole_snapshots.png" width="600" alt="Snapshots">',
+      '<a href="dqn_cartpole_demo.m#L10">Script</a>',
+      '[Web](https://example.com/a.png) and [Anchor](#sec) and ![Abs](/abs/pic.png)',
+      'Inline code `![not-rebased](a.png)` and math $f[x](t)$ and $5 to $10 with ![ok](fig.png)',
+      '$$x = 1$$ and trailing ![after-math](after.png)',
+      '```markdown',
+      '![inside-fence](stay.png)',
+      '```',
+      '$$',
+      'v[s](a) = 0',
+      '$$',
+      '[fig-ref]: <dqn_cartpole_snapshots.png> "Ref"',
+    ].join('\n');
+
+    const rebased = rebaseMarkdownRelativePaths(md, srcDir, noteDir);
+    assert.ok(rebased.includes('![Results](<../dqn_cartpole_results.png>)'));
+    assert.ok(rebased.includes('![GIF](../dqn_cartpole_animation.gif "Live")'));
+    assert.ok(rebased.includes('[Slide](<../6 智能控制-强化学习与控制.pdf_by_PaddleOCR-VL-1.6.md#L317>)'));
+    assert.ok(rebased.includes('[![Badge](../assets/icon.png)](../docs/guide.md)'));
+    assert.ok(rebased.includes('<img src="../dqn_cartpole_snapshots.png" width="600" alt="Snapshots">'));
+    assert.ok(rebased.includes('<a href="../dqn_cartpole_demo.m#L10">Script</a>'));
+    assert.ok(rebased.includes('[Web](https://example.com/a.png)'));
+    assert.ok(rebased.includes('[Anchor](#sec)'));
+    assert.ok(rebased.includes('![Abs](/abs/pic.png)'));
+    assert.ok(rebased.includes('`![not-rebased](a.png)`'));
+    assert.ok(rebased.includes('$f[x](t)$'));
+    assert.ok(rebased.includes('![ok](../fig.png)'));
+    assert.ok(rebased.includes('$$x = 1$$ and trailing ![after-math](../after.png)'));
+    assert.ok(rebased.includes('![inside-fence](stay.png)'));
+    assert.ok(rebased.includes('v[s](a) = 0'));
+    assert.ok(rebased.includes('[fig-ref]: <../dqn_cartpole_snapshots.png> "Ref"'));
+
+    // Same directory is a no-op
+    assert.equal(rebaseMarkdownRelativePaths(md, srcDir, srcDir), md);
   });
 });
