@@ -115,6 +115,9 @@ window.__ModuleLoader__.load({
         insertBelow: '在下方插入',
         duplicateBlock: '复制块',
         editAsSource: '源码编辑',
+        moveBlock: '移动块',
+        movePickBanner: '移动块：滚动并将鼠标放到目标位置点击放置（Esc / 右键取消）',
+        moveDragHint: '拖拽移动中（支持滚轮滚动 · Esc 取消）',
         deleteBlock: '删除块',
         slashPlaceholder: '输入 / 插入块，或直接写作…',
         slashNoMatch: '没有匹配的块类型',
@@ -295,6 +298,9 @@ window.__ModuleLoader__.load({
         insertBelow: 'Insert below',
         duplicateBlock: 'Duplicate',
         editAsSource: 'Edit Markdown',
+        moveBlock: 'Move block',
+        movePickBanner: 'Move block: scroll & hover target position, click to place (Esc / right-click to cancel)',
+        moveDragHint: 'Dragging block (scroll wheel supported · Esc to cancel)',
         deleteBlock: 'Delete block',
         slashPlaceholder: 'Type / for commands, or start writing…',
         slashNoMatch: 'No matching block types',
@@ -942,7 +948,9 @@ window.__ModuleLoader__.load({
 }
 
 .dms-block-item[data-dragging="true"] {
-  opacity: 0.42;
+  opacity: 0.48;
+  outline: 1px dashed color-mix(in srgb, var(--dsw-alias-state-business-primary) 65%, transparent);
+  outline-offset: -1px;
 }
 
 @keyframes dms-nav-flash-kf {
@@ -970,11 +978,12 @@ window.__ModuleLoader__.load({
   position: absolute;
   left: 42px;
   right: 12px;
-  height: 2px;
+  height: 2.5px;
   border-radius: 2px;
   background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
   pointer-events: none;
-  z-index: 5;
+  z-index: 6;
 }
 
 .dms-block-item[data-drop-pos="above"]::before {
@@ -983,6 +992,108 @@ window.__ModuleLoader__.load({
 
 .dms-block-item[data-drop-pos="below"]::after {
   bottom: -1px;
+}
+
+.dms-pane-preview[data-move-mode="drag"] {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.dms-pane-preview[data-move-mode="drag"] .dms-block-item[data-editable="true"] {
+  cursor: grabbing;
+}
+
+.dms-pane-preview[data-move-mode="pick"] {
+  user-select: none;
+}
+
+.dms-pane-preview[data-move-mode="pick"] .dms-block-item[data-editable="true"] {
+  cursor: pointer;
+}
+
+.dms-move-banner-anchor {
+  position: sticky;
+  top: 8px;
+  height: 0;
+  overflow: visible;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dms-move-banner {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  height: fit-content;
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, var(--dsw-alias-border-l1));
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.dms-move-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  flex: none;
+}
+
+.dms-move-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dms-move-banner-cancel {
+  flex: none;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.dms-move-banner-cancel:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dms-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 9500;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 5px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, var(--dsw-alias-border-l1));
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.94;
 }
 
 .dms-block-gutter {
@@ -1017,6 +1128,7 @@ window.__ModuleLoader__.load({
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
+  user-select: none;
 }
 
 .dms-gutter-btn:hover {
@@ -5416,17 +5528,23 @@ window.__ModuleLoader__.load({
         onInsertBelow,
         onDuplicate,
         onEditSource,
+        onMoveBlock,
         onDelete,
       }) {
         const ref = React.useRef(null);
+        const onCloseRef = React.useRef(onClose);
+        onCloseRef.current = onClose;
         React.useEffect(() => {
           const onDown = (ev) => {
-            if (ref.current && !ref.current.contains(ev.target)) onClose();
+            if (!ref.current || ref.current.contains(ev.target)) return;
+            // Let clicking the menu's own trigger button toggle it closed in onClick instead of closing on mousedown and reopening on click.
+            if (ev.target?.closest?.('.dms-block-gutter[data-open="true"] .dms-gutter-btn[data-drag="true"]')) return;
+            onCloseRef.current();
           };
           const onKey = (ev) => {
             if (ev.key === 'Escape') {
               ev.stopPropagation();
-              onClose();
+              onCloseRef.current();
             }
           };
           window.addEventListener('mousedown', onDown, true);
@@ -5435,7 +5553,7 @@ window.__ModuleLoader__.load({
             window.removeEventListener('mousedown', onDown, true);
             window.removeEventListener('keydown', onKey, true);
           };
-        }, [onClose]);
+        }, []);
 
         const canConvert = blk.kind === 'prose' && blk.subkind !== 'table' && blk.subkind !== 'frontmatter' && blk.subkind !== 'hr' && blk.subkind !== 'comment';
         const turnTargets = [
@@ -5478,6 +5596,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'dms-menu-row', onClick: () => { onInsertBelow(); onClose(); } }, t('insertBelow')),
           h('button', { type: 'button', className: 'dms-menu-row', onClick: () => { onDuplicate(); onClose(); } }, t('duplicateBlock')),
           h('button', { type: 'button', className: 'dms-menu-row', onClick: () => { onEditSource(); onClose(); } }, t('editAsSource')),
+          onMoveBlock && h('button', { type: 'button', className: 'dms-menu-row', onClick: () => { onMoveBlock(); onClose(); } }, t('moveBlock')),
           canConvert && h('div', { className: 'dms-menu-sep' }),
           canConvert && h('div', { className: 'dms-menu-section' }, t('turnInto')),
           canConvert &&
@@ -5543,6 +5662,7 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           if (typeof onDone !== 'function') return undefined;
           const onOutsideDown = (ev) => {
+            if (ev.target?.closest?.('.dms-block-gutter, .dms-popover-menu')) return;
             if (wrapRef.current && !wrapRef.current.contains(ev.target)) {
               if (typeof onBlurSave === 'function') onBlurSave();
               onDone();
@@ -5920,6 +6040,7 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           if (typeof onDone !== 'function') return undefined;
           const onOutsideDown = (ev) => {
+            if (ev.target?.closest?.('.dms-block-gutter, .dms-popover-menu')) return;
             if (cardRef.current && !cardRef.current.contains(ev.target)) {
               if (typeof onBlurSave === 'function') onBlurSave();
               onDone();
@@ -6080,6 +6201,7 @@ window.__ModuleLoader__.load({
         onChange,
         onDone,
         onSave,
+        isGutterPointerDown,
       }) {
         const ref = React.useRef(null);
         const innerTex = React.useMemo(() => {
@@ -6162,7 +6284,10 @@ window.__ModuleLoader__.load({
                   onDone();
                 }
               },
-              onBlur: onDone,
+              onBlur: (ev) => {
+                if (ev.relatedTarget?.closest?.('.dms-block-gutter') || isGutterPointerDown?.()) return;
+                onDone();
+              },
             }),
           ),
         );
@@ -6188,6 +6313,7 @@ window.__ModuleLoader__.load({
         onApplySlashCommand,
         onQuoteSelection,
         onSave,
+        isGutterPointerDown,
       }) {
         const ref = React.useRef(null);
         const [selRange, setSelRange] = React.useState(null);
@@ -6452,9 +6578,10 @@ window.__ModuleLoader__.load({
             onSelect: updateSelection,
             onMouseUp: updateSelection,
             onKeyUp: updateSelection,
-            onBlur: () => {
+            onBlur: (ev) => {
               setSelRange(null);
               setSlashOpen(false);
+              if (ev.relatedTarget?.closest?.('.dms-block-gutter') || isGutterPointerDown?.()) return;
               onDone();
             },
           }),
@@ -6533,7 +6660,6 @@ window.__ModuleLoader__.load({
         isMenuOpen,
         isDragging,
         dropPos,
-        isAnyDragging,
         refDefSuffix,
         docPath,
         resourceAddress,
@@ -6556,7 +6682,10 @@ window.__ModuleLoader__.load({
           if (typeof registerBlockEl === 'function') {
             registerBlockEl(idx, el);
           }
-        }, [idx, registerBlockEl]);
+          if (editable && el && el.matches?.(':hover')) {
+            setGutterVisible(true);
+          }
+        }, [idx, editable, registerBlockEl]);
 
         React.useEffect(() => {
           if (!editable && gutterVisible) setGutterVisible(false);
@@ -6567,31 +6696,29 @@ window.__ModuleLoader__.load({
         const hoverHandlers = editable
           ? {
               onMouseEnter: () => { if (!gutterVisible) setGutterVisible(true); },
+              onMouseMove: !gutterVisible ? () => setGutterVisible(true) : undefined,
               onMouseLeave: () => { if (gutterVisible && !isMenuOpen && !isEditing && !isDragging) setGutterVisible(false); },
               onFocus: () => { if (!gutterVisible) setGutterVisible(true); },
             }
           : {};
 
-        const dragHandlers = editable && isAnyDragging
-          ? {
-              onDragOver: (ev) => {
-                actionsRef.current.onBlockDragOver(ev, idx);
-              },
-              onDrop: (ev) => {
-                actionsRef.current.onBlockDrop(ev);
-              },
-            }
-          : {};
-
         const renderGutter = () => {
           if (!showGutter) return null;
-          const act = actionsRef.current;
           return h(
             'div',
             {
               className: 'dms-block-gutter',
               'data-open': isMenuOpen ? 'true' : 'false',
+              onMouseDown: () => actionsRef.current.markGutterPointerDown(),
               onClick: (ev) => ev.stopPropagation(),
+              onBlur: (ev) => {
+                if (
+                  actionsRef.current.hasActiveBlock()
+                  && !ev.relatedTarget?.closest?.('[data-editing="true"], .dms-block-gutter, .dms-popover-menu')
+                ) {
+                  actionsRef.current.finishEditing();
+                }
+              },
             },
             h(
               'button',
@@ -6599,7 +6726,7 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'dms-gutter-btn',
                 title: t('addBlockBelow'),
-                onClick: () => act.insertFreshBlockAt(idx + 1, '/', true),
+                onClick: () => actionsRef.current.insertFreshBlockAt(idx + 1, '/', true),
               },
               h(IconPlus, null),
             ),
@@ -6609,11 +6736,16 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'dms-gutter-btn',
                 'data-drag': 'true',
-                draggable: true,
                 title: t('dragOrMenu'),
-                onDragStart: (ev) => act.onBlockDragStart(ev, idx),
-                onDragEnd: () => act.onBlockDragEnd(),
-                onClick: () => act.toggleBlockMenu(idx),
+                onMouseDown: (ev) => {
+                  if (ev.button !== 0) return;
+                  ev.preventDefault();
+                  actionsRef.current.onGripMouseDown(ev, idx);
+                },
+                onClick: (ev) => {
+                  ev.stopPropagation();
+                  actionsRef.current.onGripClick(idx);
+                },
               },
               h(IconGrip, null),
             ),
@@ -6621,16 +6753,17 @@ window.__ModuleLoader__.load({
               h(BlockActionMenu, {
                 blk,
                 t,
-                onClose: () => act.closeBlockMenu(),
-                onQuoteBlock: act.hasQuoteExcerpt
-                  ? () => act.quoteBlock(blk)
+                onClose: () => actionsRef.current.closeBlockMenu(),
+                onQuoteBlock: actionsRef.current.hasQuoteExcerpt
+                  ? () => actionsRef.current.quoteBlock(blk)
                   : undefined,
-                onInsertAbove: () => act.insertFreshBlockAt(idx, '/', true),
-                onInsertBelow: () => act.insertFreshBlockAt(idx + 1, '/', true),
-                onDuplicate: () => act.handleDuplicateBlock(idx),
-                onEditSource: () => act.openSourceEditor(idx),
-                onConvert: (kind) => act.handleConvertBlock(idx, kind),
-                onDelete: () => act.handleDeleteBlock(idx),
+                onInsertAbove: () => actionsRef.current.insertFreshBlockAt(idx, '/', true),
+                onInsertBelow: () => actionsRef.current.insertFreshBlockAt(idx + 1, '/', true),
+                onDuplicate: () => actionsRef.current.handleDuplicateBlock(idx),
+                onEditSource: () => actionsRef.current.openSourceEditor(idx),
+                onMoveBlock: () => actionsRef.current.startPickMoveBlock(idx),
+                onConvert: (kind) => actionsRef.current.handleConvertBlock(idx, kind),
+                onDelete: () => actionsRef.current.handleDeleteBlock(idx),
               }),
           );
         };
@@ -6650,7 +6783,6 @@ window.__ModuleLoader__.load({
           'data-dragging': isDragging ? 'true' : undefined,
           'data-drop-pos': dropPos,
           'data-menu-open': isMenuOpen ? 'true' : undefined,
-          ...dragHandlers,
         };
 
         // Lightweight offscreen placeholder: 1 empty div preserving line anchors & measured height
@@ -6680,6 +6812,7 @@ window.__ModuleLoader__.load({
               onChange: (nextVal) => act.editBlock(idx, nextVal, 'coalesce', false),
               onDone: () => act.finishEditing(),
               onSave: () => act.save(),
+              isGutterPointerDown: () => act.isGutterPointerDown(),
             }),
           );
         }
@@ -6745,6 +6878,7 @@ window.__ModuleLoader__.load({
               onChange: (nextVal, mode) => act.editBlock(idx, nextVal === '' ? '\u200b' : nextVal, mode, false),
               onDone: () => act.finishInlineEditing(idx, blk.raw),
               onSave: () => act.save(),
+              isGutterPointerDown: () => act.isGutterPointerDown(),
               onMovePrev: () => act.movePrevBlock(idx),
               onMoveNext: () => act.moveNextBlock(idx),
               onSplitBlock: (before, after) => act.handleSplitBlock(idx, before, after),
@@ -6758,8 +6892,12 @@ window.__ModuleLoader__.load({
           );
         }
 
-        // Enable CSS content-visibility: auto on idle prose blocks (never while editing, menu open, or dragging so popovers are never clipped)
-        const cvAttr = !isMenuOpen && !isDragging && blk.kind === 'prose' ? 'auto' : undefined;
+        // Enable CSS content-visibility: auto ONLY on read-only prose blocks (!editable).
+        // Dynamically toggling content-visibility: auto off/on in Live mode (e.g. closing BlockActionMenu
+        // during capture-phase mousedown) creates a fresh DisplayLockContext mid-handleMousePressEvent,
+        // triggering a Chromium/Blink CHECK crash in SelectionController::handleMousePressEventSingleClick
+        // (0x80000003). Live mode already uses IntersectionObserver viewport virtualization for offscreen blocks.
+        const cvAttr = !editable && blk.kind === 'prose' ? 'auto' : undefined;
         const cvStyle = cvAttr && placeholderHeight > 72
           ? { containIntrinsicSize: `auto ${Math.round(placeholderHeight)}px` }
           : undefined;
@@ -6776,7 +6914,7 @@ window.__ModuleLoader__.load({
               ...hoverHandlers,
               'data-cv': cvAttr,
               'data-editable': 'true',
-              onClick: (ev) => act.handleProseClick(ev, idx, blk),
+              onClick: (ev) => actionsRef.current.handleProseClick(ev, idx, blk),
             },
             renderGutter(),
             h(
@@ -6798,7 +6936,7 @@ window.__ModuleLoader__.load({
               'data-cv': cvAttr,
               style: cvStyle,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => act.handleProseClick(ev, idx, blk) : undefined,
+              onClick: editable ? (ev) => actionsRef.current.handleProseClick(ev, idx, blk) : undefined,
             },
             renderGutter(),
             h(SafeHtmlBlock, {
@@ -6826,7 +6964,7 @@ window.__ModuleLoader__.load({
               'data-cv': cvAttr,
               style: cvStyle,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => act.handleProseClick(ev, idx, blk) : undefined,
+              onClick: editable ? (ev) => actionsRef.current.handleProseClick(ev, idx, blk) : undefined,
             },
             renderGutter(),
             h(ProseChunk, {
@@ -6867,7 +7005,7 @@ window.__ModuleLoader__.load({
               ...baseProps,
               ...hoverHandlers,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => act.handleChatFenceClick(ev, idx) : undefined,
+              onClick: editable ? (ev) => actionsRef.current.handleChatFenceClick(ev, idx) : undefined,
             },
             renderGutter(),
             h(MirroredChatFenceBlock, {
@@ -6928,7 +7066,6 @@ window.__ModuleLoader__.load({
         && prev.isMenuOpen === next.isMenuOpen
         && prev.isDragging === next.isDragging
         && prev.dropPos === next.dropPos
-        && prev.isAnyDragging === next.isAnyDragging
         && prev.refDefSuffix === next.refDefSuffix
         && prev.docPath === next.docPath
         && prev.resourceAddress === next.resourceAddress
@@ -6974,10 +7111,103 @@ window.__ModuleLoader__.load({
         const [fenceVer, setFenceVer] = React.useState(0);
         const [activeBlock, setActiveBlock] = React.useState(null); // { index, caretAt, forceSource, initialSlash }
         const [openMenuIdx, setOpenMenuIdx] = React.useState(null);
-        const [dragInfo, setDragInfo] = React.useState(null); // { fromIdx, overIdx, pos: 'above'|'below' }
+        const [dragInfo, setDragInfo] = React.useState(null); // { fromIdx, overIdx, pos: 'above'|'below', mode: 'drag'|'pick' }
         const [selectionPill, setSelectionPill] = React.useState(null); // { text, startLine, endLine, left, top }
         const [previewNode, setPreviewNode] = React.useState(null);
         const localPreviewRef = React.useRef(null);
+        const gutterPointerDownRef = React.useRef(false);
+        const gutterClearTimerRef = React.useRef(null);
+        const dragInfoRef = React.useRef(null);
+        dragInfoRef.current = dragInfo;
+        const activeBlockRef = React.useRef(null);
+        activeBlockRef.current = activeBlock;
+        const pointerPosRef = React.useRef({ x: 0, y: 0 });
+        const dragGhostRef = React.useRef(null);
+        const pendingDragCleanupRef = React.useRef(null);
+        const suppressGripClickRef = React.useRef(false);
+        const suppressGripClickTimerRef = React.useRef(null);
+        const suppressOutsideEditClickRef = React.useRef(false);
+
+        const clearGutterPointerDown = React.useCallback(() => {
+          gutterPointerDownRef.current = false;
+          if (gutterClearTimerRef.current) {
+            window.clearTimeout(gutterClearTimerRef.current);
+            gutterClearTimerRef.current = null;
+          }
+        }, []);
+
+        const markGutterPointerDown = React.useCallback(() => {
+          clearGutterPointerDown();
+          gutterPointerDownRef.current = true;
+          const scheduleClear = () => {
+            if (gutterClearTimerRef.current) window.clearTimeout(gutterClearTimerRef.current);
+            gutterClearTimerRef.current = window.setTimeout(clearGutterPointerDown, 0);
+          };
+          window.addEventListener('mouseup', scheduleClear, { once: true, capture: true });
+          window.addEventListener('dragend', scheduleClear, { once: true, capture: true });
+          gutterClearTimerRef.current = window.setTimeout(clearGutterPointerDown, 1500);
+        }, [clearGutterPointerDown]);
+
+        React.useEffect(() => () => {
+          clearGutterPointerDown();
+          suppressOutsideEditClickRef.current = false;
+          if (pendingDragCleanupRef.current) {
+            pendingDragCleanupRef.current();
+            pendingDragCleanupRef.current = null;
+          }
+          if (suppressGripClickTimerRef.current) {
+            window.clearTimeout(suppressGripClickTimerRef.current);
+            suppressGripClickTimerRef.current = null;
+          }
+        }, [clearGutterPointerDown]);
+
+        // While editing a block, clicking another block/append area inside preview must first exit
+        // editing instead of immediately entering edit mode on that other block.
+        // Zero-timer pointerdown -> capture-phase click guard (no mouseup/setTimeout race).
+        React.useEffect(() => {
+          if (!editable) {
+            suppressOutsideEditClickRef.current = false;
+            return undefined;
+          }
+          const downEvent = typeof window.PointerEvent === 'function' ? 'pointerdown' : 'mousedown';
+          const onWindowPointerDown = (ev) => {
+            const pv = localPreviewRef.current;
+            if (activeBlockRef.current === null || !pv) {
+              suppressOutsideEditClickRef.current = false;
+              return;
+            }
+            const targetEl = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
+            if (!targetEl || !pv.contains(targetEl)) {
+              suppressOutsideEditClickRef.current = false;
+              return;
+            }
+            if (targetEl.closest?.('[data-editing="true"], .dms-block-gutter, .dms-popover-menu, .dms-move-banner')) {
+              suppressOutsideEditClickRef.current = false;
+              return;
+            }
+            suppressOutsideEditClickRef.current = true;
+          };
+          const onWindowClick = (ev) => {
+            if (!suppressOutsideEditClickRef.current) return;
+            suppressOutsideEditClickRef.current = false;
+            const pv = localPreviewRef.current;
+            const targetEl = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
+            if (!pv || !targetEl || !pv.contains(targetEl)) return;
+            if (targetEl.closest?.('.dms-block-gutter, .dms-popover-menu, .dms-move-banner')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (activeBlockRef.current !== null) {
+              actionsRef.current?.finishEditing?.();
+            }
+          };
+          window.addEventListener(downEvent, onWindowPointerDown, true);
+          window.addEventListener('click', onWindowClick, true);
+          return () => {
+            suppressOutsideEditClickRef.current = false;
+            window.removeEventListener(downEvent, onWindowPointerDown, true);
+            window.removeEventListener('click', onWindowClick, true);
+          };
+        }, [editable]);
 
         const setCombinedPreviewRef = React.useCallback((el) => {
           localPreviewRef.current = el;
@@ -7065,8 +7295,13 @@ window.__ModuleLoader__.load({
           if (!editable) {
             setActiveBlock(null);
             setOpenMenuIdx(null);
+            setDragInfo(null);
           }
         }, [editable]);
+
+        React.useEffect(() => {
+          setDragInfo(null);
+        }, [resourceAddress]);
 
         const settingsState = useSimpleStore(settingsStore);
         const perf = settingsState.values;
@@ -7075,6 +7310,8 @@ window.__ModuleLoader__.load({
           () => parseMarkdownBlocks(markdown, chatFenceLangs, interactive),
           [markdown, chatFenceLangs, interactive],
         );
+        const blocksRef = React.useRef(blocks);
+        blocksRef.current = blocks;
         const renderBlocks = React.useMemo(
           () => (
             coalesceProse && !editable
@@ -7264,9 +7501,11 @@ window.__ModuleLoader__.load({
         };
 
         const insertFreshBlockAt = (insertIdx, template = '/', openSlash = true) => {
+          clearGutterPointerDown();
           const seed = openSlash ? '/' : template;
           const nextDoc = insertBlockAt(markdown, blocks, insertIdx, seed);
           onUpdateDraft(nextDoc, 'force');
+          setOpenMenuIdx(null);
           setActiveBlock({ index: insertIdx, caretAt: 'end', initialSlash: openSlash });
         };
 
@@ -7358,24 +7597,282 @@ window.__ModuleLoader__.load({
           notifyCommitted();
         };
 
-        const handleDropCommit = () => {
-          if (!dragInfo) return;
-          const { fromIdx, overIdx, pos } = dragInfo;
+        const resolveDropTarget = React.useCallback((clientX, clientY) => {
+          const pv = localPreviewRef.current;
+          const curBlocks = blocksRef.current;
+          if (!pv || !curBlocks || curBlocks.length === 0) return null;
+
+          const hitEl = document.elementFromPoint(clientX, clientY);
+          if (hitEl && pv.contains(hitEl)) {
+            const blockEl = hitEl.closest?.('[data-dms-block-idx]');
+            if (blockEl && pv.contains(blockEl)) {
+              const idx = Number(blockEl.getAttribute('data-dms-block-idx'));
+              if (Number.isInteger(idx) && idx >= 0 && idx < curBlocks.length) {
+                const rect = blockEl.getBoundingClientRect();
+                const pos = clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+                return { overIdx: idx, pos };
+              }
+            }
+            if (hitEl.closest?.('.dms-append-zone')) {
+              return { overIdx: curBlocks.length - 1, pos: 'below' };
+            }
+          }
+
+          // Fallback when cursor is in gaps/margins or near top/bottom of the preview pane
+          let bestIdx = -1;
+          let bestDist = Infinity;
+          let bestMidDist = Infinity;
+          let bestMid = 0;
+          for (const [idx, el] of blockElsRef.current.entries()) {
+            if (!el || idx < 0 || idx >= curBlocks.length) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.height === 0 && rect.width === 0) continue;
+            const dist = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+            const mid = rect.top + rect.height / 2;
+            const midDist = Math.abs(clientY - mid);
+            if (dist < bestDist || (dist === bestDist && midDist < bestMidDist)) {
+              bestDist = dist;
+              bestMidDist = midDist;
+              bestIdx = idx;
+              bestMid = mid;
+            }
+          }
+          if (bestIdx === -1) return null;
+          return { overIdx: bestIdx, pos: clientY < bestMid ? 'above' : 'below' };
+        }, []);
+
+        const updateDropTarget = React.useCallback((clientX, clientY) => {
+          const cur = dragInfoRef.current;
+          if (!cur) return;
+          const target = resolveDropTarget(clientX, clientY);
+          if (!target) return;
+          if (cur.overIdx !== target.overIdx || cur.pos !== target.pos) {
+            setDragInfo((prev) => (prev ? { ...prev, overIdx: target.overIdx, pos: target.pos } : null));
+          }
+        }, [resolveDropTarget]);
+
+        const commitMove = (info) => {
+          if (!info) return;
+          const { fromIdx, overIdx, pos } = info;
           setDragInfo(null);
           if (overIdx === null || overIdx === undefined) return;
+          const curBlocks = blocksRef.current;
           let targetIdx = pos === 'below' ? overIdx + 1 : overIdx;
           if (targetIdx > fromIdx) targetIdx -= 1;
           if (targetIdx === fromIdx) return;
-          const nextDoc = moveBlockOrder(blocks, fromIdx, targetIdx);
+          const nextDoc = moveBlockOrder(curBlocks, fromIdx, targetIdx);
           if (nextDoc !== null) {
             onUpdateDraft(nextDoc, 'force');
             setActiveBlock(null);
             notifyCommitted();
+            window.requestAnimationFrame(() => {
+              const placedEl = blockElsRef.current.get(targetIdx);
+              if (placedEl) {
+                placedEl.classList.remove('dms-nav-flash');
+                void placedEl.offsetWidth;
+                placedEl.classList.add('dms-nav-flash');
+                window.setTimeout(() => placedEl.classList.remove('dms-nav-flash'), 1200);
+              }
+            });
           }
         };
+        const commitMoveRef = React.useRef(commitMove);
+        commitMoveRef.current = commitMove;
+
+        // Unified pointer-drag (with wheel scrolling & edge auto-scroll) and click-to-place move mode
+        const moveMode = dragInfo?.mode || null;
+        React.useEffect(() => {
+          if (!moveMode) return undefined;
+
+          const cancelMove = () => setDragInfo(null);
+
+          const onKeyDown = (ev) => {
+            if (ev.key === 'Escape') {
+              ev.preventDefault();
+              ev.stopPropagation();
+              cancelMove();
+            }
+          };
+
+          const onContextMenu = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            cancelMove();
+          };
+
+          if (moveMode === 'drag') {
+            const positionGhost = (x, y) => {
+              const ghost = dragGhostRef.current;
+              if (ghost) ghost.style.transform = `translate3d(${Math.round(x + 14)}px, ${Math.round(y + 14)}px, 0)`;
+            };
+            positionGhost(pointerPosRef.current.x, pointerPosRef.current.y);
+
+            const onMouseMove = (ev) => {
+              pointerPosRef.current = { x: ev.clientX, y: ev.clientY };
+              positionGhost(ev.clientX, ev.clientY);
+              updateDropTarget(ev.clientX, ev.clientY);
+            };
+
+            // Explicit wheel scrolling while holding a block (replaces native HTML5 drag which swallows wheel events)
+            const onWheel = (ev) => {
+              const pv = localPreviewRef.current;
+              if (!pv) return;
+              ev.preventDefault();
+              let dy = ev.deltaY;
+              if (ev.deltaMode === 1) dy *= 32;
+              else if (ev.deltaMode === 2) dy *= pv.clientHeight;
+              pv.scrollTop += dy;
+              updateDropTarget(pointerPosRef.current.x, pointerPosRef.current.y);
+            };
+
+            const scheduleClearSuppressClick = () => {
+              if (suppressGripClickTimerRef.current) window.clearTimeout(suppressGripClickTimerRef.current);
+              suppressGripClickTimerRef.current = window.setTimeout(() => {
+                suppressGripClickRef.current = false;
+                suppressGripClickTimerRef.current = null;
+              }, 60);
+            };
+
+            const onMouseUp = (ev) => {
+              suppressGripClickRef.current = true;
+              scheduleClearSuppressClick();
+              if (ev.button === 2) {
+                cancelMove();
+                return;
+              }
+              const latest = resolveDropTarget(ev.clientX, ev.clientY);
+              const cur = dragInfoRef.current;
+              if (cur && latest) {
+                commitMoveRef.current({ ...cur, overIdx: latest.overIdx, pos: latest.pos });
+              } else {
+                commitMoveRef.current(cur);
+              }
+            };
+
+            // Smooth edge auto-scroll when dragging near top/bottom edges of preview pane
+            let rafId = 0;
+            const tickAutoScroll = () => {
+              const pv = localPreviewRef.current;
+              if (pv && dragInfoRef.current?.mode === 'drag') {
+                const rect = pv.getBoundingClientRect();
+                const { x, y } = pointerPosRef.current;
+                const edge = 44;
+                if (x >= rect.left && x <= rect.right) {
+                  let delta = 0;
+                  if (y < rect.top + edge && y > rect.top - 80) {
+                    const ratio = Math.min(1, Math.max(0, (rect.top + edge - y) / edge));
+                    delta = -Math.round(4 + ratio * 12);
+                  } else if (y > rect.bottom - edge && y < rect.bottom + 80) {
+                    const ratio = Math.min(1, Math.max(0, (y - (rect.bottom - edge)) / edge));
+                    delta = Math.round(4 + ratio * 12);
+                  }
+                  if (delta !== 0) {
+                    const before = pv.scrollTop;
+                    pv.scrollTop += delta;
+                    if (pv.scrollTop !== before) updateDropTarget(x, y);
+                  }
+                }
+              }
+              rafId = window.requestAnimationFrame(tickAutoScroll);
+            };
+            rafId = window.requestAnimationFrame(tickAutoScroll);
+
+            window.addEventListener('mousemove', onMouseMove, true);
+            window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+            window.addEventListener('mouseup', onMouseUp, true);
+            window.addEventListener('keydown', onKeyDown, true);
+            window.addEventListener('contextmenu', onContextMenu, true);
+            window.addEventListener('blur', cancelMove);
+            return () => {
+              if (rafId) window.cancelAnimationFrame(rafId);
+              scheduleClearSuppressClick();
+              window.removeEventListener('mousemove', onMouseMove, true);
+              window.removeEventListener('wheel', onWheel, { capture: true });
+              window.removeEventListener('mouseup', onMouseUp, true);
+              window.removeEventListener('keydown', onKeyDown, true);
+              window.removeEventListener('contextmenu', onContextMenu, true);
+              window.removeEventListener('blur', cancelMove);
+            };
+          }
+
+          // moveMode === 'pick' (click-to-place from BlockActionMenu "Move block")
+          const pv = previewNode || localPreviewRef.current;
+          const isInsideContent = (ev) => {
+            if (!pv) return false;
+            if (ev.target?.closest?.('.dms-move-banner')) return false;
+            const rect = pv.getBoundingClientRect();
+            return ev.clientX >= rect.left && ev.clientX <= rect.left + pv.clientWidth
+              && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
+          };
+
+          const onMouseMove = (ev) => {
+            pointerPosRef.current = { x: ev.clientX, y: ev.clientY };
+            if (isInsideContent(ev)) updateDropTarget(ev.clientX, ev.clientY);
+          };
+
+          const onPreviewScrollMove = () => {
+            const { x, y } = pointerPosRef.current;
+            if (pv) {
+              const rect = pv.getBoundingClientRect();
+              if (x >= rect.left && x <= rect.left + pv.clientWidth && y >= rect.top && y <= rect.bottom) {
+                updateDropTarget(x, y);
+              }
+            }
+          };
+
+          const onPreviewMouseDown = (ev) => {
+            if (!isInsideContent(ev)) return;
+            if (ev.button === 2) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              cancelMove();
+              return;
+            }
+            if (ev.button === 0) {
+              ev.preventDefault();
+              ev.stopPropagation();
+            }
+          };
+
+          const onPreviewClick = (ev) => {
+            if (!isInsideContent(ev)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            const latest = resolveDropTarget(ev.clientX, ev.clientY);
+            const cur = dragInfoRef.current;
+            if (cur && latest) {
+              commitMoveRef.current({ ...cur, overIdx: latest.overIdx, pos: latest.pos });
+            } else {
+              commitMoveRef.current(cur);
+            }
+          };
+
+          window.addEventListener('mousemove', onMouseMove, true);
+          window.addEventListener('keydown', onKeyDown, true);
+          window.addEventListener('contextmenu', onContextMenu, true);
+          if (pv) {
+            pv.addEventListener('scroll', onPreviewScrollMove, { passive: true });
+            pv.addEventListener('mousedown', onPreviewMouseDown, true);
+            pv.addEventListener('click', onPreviewClick, true);
+          }
+          return () => {
+            window.removeEventListener('mousemove', onMouseMove, true);
+            window.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('contextmenu', onContextMenu, true);
+            if (pv) {
+              pv.removeEventListener('scroll', onPreviewScrollMove);
+              pv.removeEventListener('mousedown', onPreviewMouseDown, true);
+              pv.removeEventListener('click', onPreviewClick, true);
+            }
+          };
+        }, [moveMode, previewNode, resolveDropTarget, updateDropTarget]);
 
         const handleProseClick = (ev, idx, blk) => {
           if (!editable) return;
+          if (suppressOutsideEditClickRef.current) {
+            suppressOutsideEditClickRef.current = false;
+            return;
+          }
           const sel = window.getSelection?.();
           if (sel && sel.toString().length > 0) return;
 
@@ -7416,11 +7913,92 @@ window.__ModuleLoader__.load({
           setActiveBlock({ index: idx, caretAt: 'end' });
         };
 
+        const toggleBlockMenu = (idx) => {
+          clearGutterPointerDown();
+          if (activeBlockRef.current !== null) {
+            setActiveBlock(null);
+            notifyCommitted();
+          }
+          setDragInfo(null);
+          setOpenMenuIdx((cur) => (cur === idx ? null : idx));
+        };
+
+        const startPickMoveBlock = (idx) => {
+          clearGutterPointerDown();
+          if (activeBlockRef.current !== null) {
+            setActiveBlock(null);
+            notifyCommitted();
+          }
+          setOpenMenuIdx(null);
+          setDragInfo({ fromIdx: idx, overIdx: idx, pos: 'above', mode: 'pick' });
+        };
+
+        const onGripMouseDown = (ev, idx) => {
+          if (pendingDragCleanupRef.current) {
+            pendingDragCleanupRef.current();
+            pendingDragCleanupRef.current = null;
+          }
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          pointerPosRef.current = { x: startX, y: startY };
+
+          const cleanup = () => {
+            window.removeEventListener('mousemove', onMoveThreshold, true);
+            window.removeEventListener('mouseup', onUpBeforeDrag, true);
+            window.removeEventListener('blur', onUpBeforeDrag);
+            if (pendingDragCleanupRef.current === cleanup) pendingDragCleanupRef.current = null;
+          };
+
+          const onMoveThreshold = (me) => {
+            if (Math.hypot(me.clientX - startX, me.clientY - startY) < 5) return;
+            cleanup();
+            clearGutterPointerDown();
+            if (suppressGripClickTimerRef.current) {
+              window.clearTimeout(suppressGripClickTimerRef.current);
+              suppressGripClickTimerRef.current = null;
+            }
+            suppressGripClickRef.current = true;
+            try { window.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
+            if (activeBlockRef.current !== null) {
+              setActiveBlock(null);
+              notifyCommitted();
+            }
+            setOpenMenuIdx(null);
+            pointerPosRef.current = { x: me.clientX, y: me.clientY };
+            const initial = resolveDropTarget(me.clientX, me.clientY) || { overIdx: idx, pos: 'above' };
+            setDragInfo({ fromIdx: idx, overIdx: initial.overIdx, pos: initial.pos, mode: 'drag' });
+          };
+
+          const onUpBeforeDrag = () => {
+            cleanup();
+          };
+
+          pendingDragCleanupRef.current = cleanup;
+          window.addEventListener('mousemove', onMoveThreshold, true);
+          window.addEventListener('mouseup', onUpBeforeDrag, true);
+          window.addEventListener('blur', onUpBeforeDrag);
+        };
+
+        const onGripClick = (idx) => {
+          if (suppressGripClickRef.current) {
+            suppressGripClickRef.current = false;
+            if (suppressGripClickTimerRef.current) {
+              window.clearTimeout(suppressGripClickTimerRef.current);
+              suppressGripClickTimerRef.current = null;
+            }
+            return;
+          }
+          toggleBlockMenu(idx);
+        };
+
         // Stable action ref so memoized StudioBlockRow children never invalidate on parent re-renders
         const actionsRef = React.useRef(null);
         actionsRef.current = {
           hasQuoteExcerpt: typeof onQuoteExcerpt === 'function',
           hasQuoteTool: typeof onQuoteTool === 'function',
+          hasActiveBlock: () => activeBlock !== null,
+          markGutterPointerDown,
+          isGutterPointerDown: () => gutterPointerDownRef.current,
           notifyCommitted,
           editBlock,
           insertFreshBlockAt,
@@ -7457,31 +8035,17 @@ window.__ModuleLoader__.load({
             else setActiveBlock(null);
           },
           openSourceEditor: (idx) => setActiveBlock({ index: idx, caretAt: 'end', forceSource: true }),
-          toggleBlockMenu: (idx) => setOpenMenuIdx((cur) => (cur === idx ? null : idx)),
+          toggleBlockMenu,
           closeBlockMenu: () => setOpenMenuIdx(null),
-          onBlockDragStart: (ev, idx) => {
-            ev.dataTransfer.effectAllowed = 'move';
-            try { ev.dataTransfer.setData('text/plain', String(idx)); } catch { /* ignore */ }
-            setDragInfo({ fromIdx: idx, overIdx: idx, pos: 'above' });
-            setOpenMenuIdx(null);
-          },
-          onBlockDragEnd: () => setDragInfo(null),
-          onBlockDragOver: (ev, idx) => {
-            if (!dragInfo) return;
-            ev.preventDefault();
-            const rect = ev.currentTarget.getBoundingClientRect();
-            const pos = ev.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
-            if (dragInfo.overIdx !== idx || dragInfo.pos !== pos) {
-              setDragInfo((prev) => (prev ? { ...prev, overIdx: idx, pos } : null));
-            }
-          },
-          onBlockDrop: (ev) => {
-            if (!dragInfo) return;
-            ev.preventDefault();
-            handleDropCommit();
-          },
+          startPickMoveBlock,
+          onGripMouseDown,
+          onGripClick,
           handleChatFenceClick: (ev, idx) => {
             if (!editable) return;
+            if (suppressOutsideEditClickRef.current) {
+              suppressOutsideEditClickRef.current = false;
+              return;
+            }
             if (ev.target?.closest?.('a, button, .dms-block-gutter, .dms-popover-menu')) return;
             const sel = window.getSelection?.();
             if (sel && sel.toString().length > 0) return;
@@ -7511,7 +8075,22 @@ window.__ModuleLoader__.load({
         };
 
         let toolCardCount = 0;
-        const isAnyDragging = Boolean(dragInfo);
+        const movingBlock = dragInfo ? renderBlocks[dragInfo.fromIdx] : null;
+        const movingSnippet = movingBlock
+          ? (
+              movingBlock.kind === 'dsh-tool'
+                ? (movingBlock.title || movingBlock.toolName || 'tool')
+                : movingBlock.kind === 'chat-fence'
+                  ? (movingBlock.meta ? `${movingBlock.lang} · ${movingBlock.meta}` : movingBlock.lang)
+                  : (
+                      String(movingBlock.raw || '')
+                        .replace(/\u200b/g, '')
+                        .split('\n')
+                        .map((l) => l.trim())
+                        .find(Boolean) || ''
+                    ).replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '').replace(/^>\s*/, '').slice(0, 32)
+            )
+          : '';
 
         return h(
           'div',
@@ -7520,7 +8099,49 @@ window.__ModuleLoader__.load({
             ref: setCombinedPreviewRef,
             onScroll: onPreviewScroll,
             'data-dms-preview': '',
+            'data-move-mode': dragInfo?.mode || undefined,
           },
+          dragInfo?.mode === 'pick' &&
+            h(
+              'div',
+              { className: 'dms-move-banner-anchor' },
+              h(
+                'div',
+                {
+                  className: 'dms-move-banner',
+                  onMouseDown: (ev) => ev.stopPropagation(),
+                  onClick: (ev) => ev.stopPropagation(),
+                },
+                h('span', { className: 'dms-move-banner-dot', 'aria-hidden': 'true' }),
+                h(
+                  'span',
+                  { className: 'dms-move-banner-text' },
+                  movingSnippet ? `「${movingSnippet}」· ${t('movePickBanner')}` : t('movePickBanner'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dms-move-banner-cancel',
+                    onClick: () => setDragInfo(null),
+                  },
+                  t('cancel'),
+                ),
+              ),
+            ),
+          dragInfo?.mode === 'drag' &&
+            h(
+              'div',
+              {
+                ref: dragGhostRef,
+                className: 'dms-drag-ghost',
+                style: {
+                  transform: `translate3d(${Math.round(pointerPosRef.current.x + 14)}px, ${Math.round(pointerPosRef.current.y + 14)}px, 0)`,
+                },
+              },
+              h('span', { className: 'dms-move-banner-dot', 'aria-hidden': 'true' }),
+              h('span', null, movingSnippet || t('moveDragHint')),
+            ),
           selectionPill && typeof onQuoteExcerpt === 'function' &&
             h(
               'button',
@@ -7546,7 +8167,12 @@ window.__ModuleLoader__.load({
             const isEditing = editable && activeBlock !== null && activeBlock.index === idx;
             const isMenuOpen = editable && openMenuIdx === idx;
             const isDragging = dragInfo?.fromIdx === idx;
-            const dropPos = dragInfo && dragInfo.overIdx === idx && dragInfo.fromIdx !== idx ? dragInfo.pos : undefined;
+            const isNoopEdge = dragInfo && (
+              dragInfo.fromIdx === idx
+              || (dragInfo.overIdx === dragInfo.fromIdx - 1 && dragInfo.pos === 'below')
+              || (dragInfo.overIdx === dragInfo.fromIdx + 1 && dragInfo.pos === 'above')
+            );
+            const dropPos = dragInfo && dragInfo.overIdx === idx && !isNoopEdge ? dragInfo.pos : undefined;
             const stableKey = blockKeys[idx];
             const rowKey = isEditing ? `editing-block-${idx}` : stableKey;
 
@@ -7579,7 +8205,6 @@ window.__ModuleLoader__.load({
               isMenuOpen,
               isDragging,
               dropPos,
-              isAnyDragging,
               refDefSuffix,
               docPath,
               resourceAddress,
@@ -7603,7 +8228,13 @@ window.__ModuleLoader__.load({
               {
                 className: 'dms-append-zone',
                 style: { marginLeft: '42px' },
-                onClick: () => insertFreshBlockAt(blocks.length, '/', true),
+                onClick: () => {
+                  if (suppressOutsideEditClickRef.current) {
+                    suppressOutsideEditClickRef.current = false;
+                    return;
+                  }
+                  insertFreshBlockAt(blocks.length, '/', true);
+                },
               },
               t('addBlockHint'),
             ),

@@ -535,4 +535,22 @@ describe('client.js large-document performance helpers', () => {
     assert.deepEqual(args.value('nested'), { ok: true });
     assert.equal(args.value('pattern'), undefined);
   });
+
+  it('guards content-visibility: auto to read-only blocks and preserves BlockActionMenu trigger toggle', () => {
+    assert.match(clientSource, /const cvAttr = !editable && blk\.kind === 'prose' \? 'auto' : undefined;/);
+    assert.doesNotMatch(clientSource, /const cvAttr = !isMenuOpen/);
+    assert.match(clientSource, /\.dms-block-gutter\[data-open="true"\] \.dms-gutter-btn\[data-drag="true"\]/);
+    assert.match(clientSource, /ev\.relatedTarget\?\.closest\?\.\('\.dms-block-gutter'\)/);
+    assert.match(clientSource, /el\.matches\?\.\(':hover'\)/);
+  });
+
+  it('supports wheel-scrollable pointer drag and menu click-to-place moveBlock right below editAsSource', () => {
+    assert.match(clientSource, /t\('editAsSource'\)\),\s*\n\s*onMoveBlock && h\('button',[\s\S]+?t\('moveBlock'\)\)/);
+    assert.doesNotMatch(clientSource, /'data-drag': 'true',\s*\n\s*draggable: true/);
+    assert.match(clientSource, /window\.addEventListener\('wheel', onWheel, \{ passive: false, capture: true \}\)/);
+    assert.match(clientSource, /mode: 'pick'/);
+    assert.match(clientSource, /mode: 'drag'/);
+    assert.match(clientSource, /suppressOutsideEditClickRef\.current = true;/);
+    assert.match(clientSource, /window\.addEventListener\('click', onWindowClick, true\)/);
+  });
 });

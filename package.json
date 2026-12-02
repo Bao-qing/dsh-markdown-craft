@@ -1,6 +1,6 @@
 {
   "name": "dsh-markdown-craft",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Plugin-agnostic Read / Live / Source / Split Markdown workbench for DeepSeek Harness: Notion-style block & table editing, GitHub-style safe HTML with inline KaTeX/Markdown, large-document viewport virtualization & prerender settings, content-aligned scroll sync, Quote-to-Chat, generic DSH plugin slot bridging, and turn-picker Save-to-Note.",
   "author": "Bao-qing",
   "license": "MIT",

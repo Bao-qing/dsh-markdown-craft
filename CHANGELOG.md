@@ -2,6 +2,18 @@
 
 All notable changes to `dsh-markdown-craft` (formerly `dsh-markdown-studio`) are documented in this file.
 
+## [0.6.2] - 2026-12-02
+
+### Fixed
+- **Opening a block menu then clicking a block crashed the whole renderer**: the Live-mode `⋮⋮` gutter toggled `content-visibility: auto` (`data-cv`) off on menu open and back on during the `mousedown` that closed the menu, creating a fresh Blink `DisplayLockContext` mid-`EventHandler::handleMousePressEvent`. `SelectionController::handleMousePressEventSingleClick` then tripped a Chromium `CHECK` (`0x80000003`) and the Electron renderer process died. `content-visibility: auto` is now applied only to read-only blocks (`!editable`); Live mode keeps its `IntersectionObserver` viewport lazy mounting, so the dynamic `DisplayLockContext` recreation no longer happens.
+- **Gutter disappeared in Live mode after exiting edit**: clicking `⋮⋮` in edit mode unblurred/re-mounted the row (editor → read key swap) and reset `gutterVisible`, so `+` / `⋮⋮` stayed hidden until the pointer left and re-entered. The row now re-syncs hover state on mount (`el.matches(':hover')`) and falls back to one-shot `onMouseMove`, and `.dms-block-gutter` has a blur fallback that exits editing.
+- **`⋮⋮` click was swallowed while editing a block**: the editor unmounted during `mousedown` before `click` fired. Block editors (`InlineBlockEditor`, `LiveMathBlockEditor`, `VisualTableBlock`, `VisualFrontmatterBlock`) now ignore `blur`/outside-`mousedown` when the pointer is on the gutter, so one click exits editing **and** opens the menu.
+- **Clicking another block while editing jumped straight into its editor**: now the first click anywhere else in the preview exits the current block's edit mode; a second click enters the target block. Implemented with a capture-phase `pointerdown` state + capture-phase `click` guard (no timers) plus `actionsRef`-read callbacks to avoid stale `React.memo` closures.
+
+### Added
+- **Wheel-scrollable block dragging**: replaced native HTML5 drag (which swallows `wheel`) with a custom pointer drag — hold `⋮⋮` to pick up a block, then scroll the wheel to move through long documents; live drop indicator, edge auto-scroll, drag ghost, `Esc`/right-click to cancel. Editing-state drag commits first.
+- **Move block (click-to-place)**: new **Move block** item right below **Edit Markdown** in the block menu. Pick it, then scroll freely and click the target position to move without holding the mouse; a sticky banner shows the block summary with a **Cancel** button, and `Esc`/right-click cancels.
+
 ## [0.6.1] - 2026-12-02
 
 ### Fixed
