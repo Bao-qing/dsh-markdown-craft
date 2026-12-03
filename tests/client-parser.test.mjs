@@ -32,6 +32,7 @@ function loadPureClientHelpers() {
       deleteBlockAt,
       duplicateBlockAt,
       moveBlockOrder,
+      resolveBlockSurfaceClick,
       convertBlockKind,
       parseGfmTable,
       serializeGfmTable,
@@ -540,7 +541,6 @@ describe('client.js large-document performance helpers', () => {
     assert.match(clientSource, /const cvAttr = !editable && blk\.kind === 'prose' \? 'auto' : undefined;/);
     assert.doesNotMatch(clientSource, /const cvAttr = !isMenuOpen/);
     assert.match(clientSource, /\.dms-block-gutter\[data-open="true"\] \.dms-gutter-btn\[data-drag="true"\]/);
-    assert.match(clientSource, /ev\.relatedTarget\?\.closest\?\.\('\.dms-block-gutter'\)/);
     assert.match(clientSource, /el\.matches\?\.\(':hover'\)/);
   });
 
@@ -550,7 +550,82 @@ describe('client.js large-document performance helpers', () => {
     assert.match(clientSource, /window\.addEventListener\('wheel', onWheel, \{ passive: false, capture: true \}\)/);
     assert.match(clientSource, /mode: 'pick'/);
     assert.match(clientSource, /mode: 'drag'/);
-    assert.match(clientSource, /suppressOutsideEditClickRef\.current = true;/);
-    assert.match(clientSource, /window\.addEventListener\('click', onWindowClick, true\)/);
+  });
+});
+
+describe('Live block surface click routing', () => {
+  function element(parentElement, selectors = [], attributes = {}) {
+    return {
+      nodeType: 1,
+      parentElement,
+      getAttribute: (name) => attributes[name] ?? null,
+      closest(query) {
+        return query.split(', ').some((selector) => selectors.includes(selector))
+          ? this
+          : parentElement?.closest(query) ?? null;
+      },
+    };
+  }
+
+  function block(preview, index, editable = true) {
+    return element(preview, ['.dms-block-item[data-dms-block-idx]'], {
+      'data-dms-block-idx': String(index),
+      'data-editable': String(editable),
+    });
+  }
+
+  it('finishes before opening another block, whether clicking above or below the editor', () => {
+    const preview = element(null, ['[data-dms-preview]']);
+    const previous = block(preview, 0);
+    const active = block(preview, 1);
+    const next = block(preview, 2);
+    const resolve = helpers.resolveBlockSurfaceClick;
+
+    assert.equal(resolve(preview, element(active), 1), null);
+    for (const row of [previous, next]) {
+      const content = element(row);
+      const text = { nodeType: 3, parentElement: content };
+      assert.deepEqual(resolve(preview, text, 1), { type: 'finish' });
+      assert.deepEqual(resolve(preview, text, null), { type: 'block', row, element: content });
+    }
+  });
+
+  it('does not let preview blur end an edit before click routing', () => {
+    const previewProps = clientSource.match(/className: 'dms-pane-preview',[\s\S]*?'data-dms-preview': ''/)?.[0];
+    assert.ok(previewProps, 'Expected the preview root props');
+    assert.doesNotMatch(previewProps, /\bonBlur(?:Capture)?\b/);
+  });
+
+  it('shows edit and append hover affordances only in an idle Live preview', () => {
+    assert.match(clientSource, /'data-block-edit-ready': editable && !hasActiveEdit && !dragInfo \? '' : undefined/);
+    assert.match(clientSource, /^\.dms-pane-preview\[data-block-edit-ready\] > \.dms-block-item\[data-editable="true"\]:hover \{/m);
+    assert.match(clientSource, /^\.dms-pane-preview\[data-block-edit-ready\] > \.dms-block-item > \.dms-html-comment-pill:hover \{/m);
+    assert.match(clientSource, /^\.dms-pane-preview\[data-block-edit-ready\] > \.dms-append-zone:hover \{/m);
+  });
+
+  it('leaves the gutter and its menu to explicit commands and closes before appending', () => {
+    const preview = element(null, ['[data-dms-preview]']);
+    const gutter = element(block(preview, 1), ['.dms-block-gutter']);
+    const grip = element(gutter);
+    const menu = element(gutter, ['.dms-popover-menu']);
+    const append = element(preview, ['.dms-append-zone']);
+    const resolve = helpers.resolveBlockSurfaceClick;
+
+    assert.equal(resolve(preview, grip, 0), null);
+    assert.equal(resolve(preview, element(menu), 0), null);
+    assert.deepEqual(resolve(preview, preview, 0), { type: 'finish' });
+    assert.deepEqual(resolve(preview, append, 0), { type: 'finish' });
+    assert.deepEqual(resolve(preview, append, null), { type: 'append' });
+  });
+
+  it('does not open an editor for a placeholder or handle a nested preview’s events', () => {
+    const preview = element(null, ['[data-dms-preview]']);
+    const placeholder = block(preview, 4, false);
+    const nested = element(placeholder, ['[data-dms-preview]']);
+    const resolve = helpers.resolveBlockSurfaceClick;
+
+    assert.equal(resolve(preview, placeholder, null), null);
+    assert.deepEqual(resolve(preview, placeholder, 0), { type: 'finish' });
+    assert.equal(resolve(preview, block(nested, 0), 0), null);
   });
 });

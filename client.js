@@ -939,11 +939,12 @@ window.__ModuleLoader__.load({
   padding-left: 42px;
 }
 
-.dms-block-item[data-editable="true"] {
+.dms-pane-preview[data-block-edit-ready] > .dms-block-item[data-editable="true"],
+.dms-pane-preview[data-block-edit-ready] > .dms-append-zone {
   cursor: text;
 }
 
-.dms-block-item[data-editable="true"]:hover {
+.dms-pane-preview[data-block-edit-ready] > .dms-block-item[data-editable="true"]:hover {
   background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 50%, transparent);
 }
 
@@ -1806,7 +1807,7 @@ window.__ModuleLoader__.load({
   transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.dms-html-comment-pill:hover {
+.dms-pane-preview[data-block-edit-ready] > .dms-block-item > .dms-html-comment-pill:hover {
   opacity: 1;
   border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 4.5%, transparent);
@@ -1859,12 +1860,11 @@ window.__ModuleLoader__.load({
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-tertiary);
   font-size: 12.5px;
-  cursor: text;
   opacity: 0.45;
   transition: opacity 0.15s, background-color 0.15s;
 }
 
-.dms-append-zone:hover {
+.dms-pane-preview[data-block-edit-ready] > .dms-append-zone:hover {
   opacity: 1;
   background: var(--dsw-alias-interactive-bg-hover);
 }
@@ -3617,6 +3617,25 @@ window.__ModuleLoader__.load({
       const target = Math.max(0, Math.min(raws.length, toIndex));
       raws.splice(target, 0, moved);
       return joinBlocksClean(raws);
+    }
+
+    // A click in the preview makes one decision from the current edit state.
+    function resolveBlockSurfaceClick(preview, target, activeIndex) {
+      const element = target?.nodeType === 1 ? target : target?.parentElement;
+      if (!preview || element?.closest?.('[data-dms-preview]') !== preview) return null;
+      if (element.closest('.dms-block-gutter, .dms-popover-menu, .dms-move-banner, .dms-sel-quote-pill')) return null;
+
+      const row = element.closest('.dms-block-item[data-dms-block-idx]');
+      const ownRow = row?.parentElement === preview ? row : null;
+      if (activeIndex !== null) {
+        const clickedActiveRow = ownRow && ownRow.getAttribute('data-dms-block-idx') === String(activeIndex);
+        return clickedActiveRow ? null : { type: 'finish' };
+      }
+      if (ownRow?.getAttribute('data-editable') === 'true') {
+        return { type: 'block', row: ownRow, element };
+      }
+      if (element.closest('.dms-append-zone')?.parentElement === preview) return { type: 'append' };
+      return null;
     }
 
     function stripBlockPrefix(raw) {
@@ -5652,25 +5671,10 @@ window.__ModuleLoader__.load({
         onEditRawSource,
       }) {
         const table = React.useMemo(() => parseGfmTable(raw), [raw]);
-        const wrapRef = React.useRef(null);
         const [focusedCell, setFocusedCell] = React.useState(() => initialCell || { row: 0, col: 0 });
         const [openColMenu, setOpenColMenu] = React.useState(null);
         const [openRowMenu, setOpenRowMenu] = React.useState(null);
         const cellInputRef = React.useRef(null);
-
-        // Clicking outside the active visual table exits back to native MarkdownBody seamlessly!
-        React.useEffect(() => {
-          if (typeof onDone !== 'function') return undefined;
-          const onOutsideDown = (ev) => {
-            if (ev.target?.closest?.('.dms-block-gutter, .dms-popover-menu')) return;
-            if (wrapRef.current && !wrapRef.current.contains(ev.target)) {
-              if (typeof onBlurSave === 'function') onBlurSave();
-              onDone();
-            }
-          };
-          document.addEventListener('mousedown', onOutsideDown, true);
-          return () => document.removeEventListener('mousedown', onOutsideDown, true);
-        }, [onDone, onBlurSave]);
 
         React.useEffect(() => {
           if (openColMenu === null && openRowMenu === null) return undefined;
@@ -5876,7 +5880,7 @@ window.__ModuleLoader__.load({
 
         return h(
           'div',
-          { ref: wrapRef, className: 'dms-table-wrap', onClick: (ev) => ev.stopPropagation() },
+          { className: 'dms-table-wrap', onClick: (ev) => ev.stopPropagation() },
           editable &&
             h(
               'div',
@@ -5891,7 +5895,7 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'dms-fmt-btn', onClick: () => addColAt(table.headers.length) }, `+ ${t('addCol')}`),
                 h('button', { type: 'button', className: 'dms-fmt-btn', onClick: onEditRawSource }, t('tableSourceMode')),
                 typeof onDone === 'function' &&
-                  h('button', { type: 'button', className: 'dms-fmt-btn', 'data-active': 'true', onClick: () => { if (typeof onBlurSave === 'function') onBlurSave(); onDone(); } }, t('doneBlock')),
+                  h('button', { type: 'button', className: 'dms-fmt-btn', 'data-active': 'true', onClick: onDone }, t('doneBlock')),
               ),
             ),
           h(
@@ -6035,25 +6039,11 @@ window.__ModuleLoader__.load({
       function VisualFrontmatterBlock({ raw, t, onCommit, onBlurSave, onDone, onEditRawSource }) {
         const parsed = React.useMemo(() => parseFrontmatterProps(raw), [raw]);
         const [tagDrafts, setTagDrafts] = React.useState({});
-        const cardRef = React.useRef(null);
-
-        React.useEffect(() => {
-          if (typeof onDone !== 'function') return undefined;
-          const onOutsideDown = (ev) => {
-            if (ev.target?.closest?.('.dms-block-gutter, .dms-popover-menu')) return;
-            if (cardRef.current && !cardRef.current.contains(ev.target)) {
-              if (typeof onBlurSave === 'function') onBlurSave();
-              onDone();
-            }
-          };
-          document.addEventListener('mousedown', onOutsideDown, true);
-          return () => document.removeEventListener('mousedown', onOutsideDown, true);
-        }, [onDone, onBlurSave]);
 
         if (parsed.complex) {
           return h(
             'div',
-            { ref: cardRef, className: 'dms-fm-card' },
+            { className: 'dms-fm-card' },
             h(
               'div',
               { className: 'dms-fm-head' },
@@ -6077,7 +6067,7 @@ window.__ModuleLoader__.load({
 
         return h(
           'div',
-          { ref: cardRef, className: 'dms-fm-card', onClick: (ev) => ev.stopPropagation() },
+          { className: 'dms-fm-card', onClick: (ev) => ev.stopPropagation() },
           h(
             'div',
             { className: 'dms-fm-head' },
@@ -6096,7 +6086,7 @@ window.__ModuleLoader__.load({
               ),
               h('button', { type: 'button', className: 'dms-fmt-btn', onClick: onEditRawSource }, t('tableSourceMode')),
               typeof onDone === 'function' &&
-                h('button', { type: 'button', className: 'dms-fmt-btn', 'data-active': 'true', onClick: () => { if (typeof onBlurSave === 'function') onBlurSave(); onDone(); } }, t('doneBlock')),
+                h('button', { type: 'button', className: 'dms-fmt-btn', 'data-active': 'true', onClick: onDone }, t('doneBlock')),
             ),
           ),
           h(
@@ -6201,7 +6191,6 @@ window.__ModuleLoader__.load({
         onChange,
         onDone,
         onSave,
-        isGutterPointerDown,
       }) {
         const ref = React.useRef(null);
         const innerTex = React.useMemo(() => {
@@ -6244,7 +6233,7 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   className: 'dms-tool-mini-btn',
-                  onMouseDown: (ev) => { ev.preventDefault(); onDone(); },
+                  onClick: onDone,
                 },
                 t('doneBlock'),
               ),
@@ -6284,10 +6273,6 @@ window.__ModuleLoader__.load({
                   onDone();
                 }
               },
-              onBlur: (ev) => {
-                if (ev.relatedTarget?.closest?.('.dms-block-gutter') || isGutterPointerDown?.()) return;
-                onDone();
-              },
             }),
           ),
         );
@@ -6313,7 +6298,6 @@ window.__ModuleLoader__.load({
         onApplySlashCommand,
         onQuoteSelection,
         onSave,
-        isGutterPointerDown,
       }) {
         const ref = React.useRef(null);
         const [selRange, setSelRange] = React.useState(null);
@@ -6578,11 +6562,9 @@ window.__ModuleLoader__.load({
             onSelect: updateSelection,
             onMouseUp: updateSelection,
             onKeyUp: updateSelection,
-            onBlur: (ev) => {
+            onBlur: () => {
               setSelRange(null);
               setSlashOpen(false);
-              if (ev.relatedTarget?.closest?.('.dms-block-gutter') || isGutterPointerDown?.()) return;
-              onDone();
             },
           }),
           slashOpen &&
@@ -6709,16 +6691,7 @@ window.__ModuleLoader__.load({
             {
               className: 'dms-block-gutter',
               'data-open': isMenuOpen ? 'true' : 'false',
-              onMouseDown: () => actionsRef.current.markGutterPointerDown(),
               onClick: (ev) => ev.stopPropagation(),
-              onBlur: (ev) => {
-                if (
-                  actionsRef.current.hasActiveBlock()
-                  && !ev.relatedTarget?.closest?.('[data-editing="true"], .dms-block-gutter, .dms-popover-menu')
-                ) {
-                  actionsRef.current.finishEditing();
-                }
-              },
             },
             h(
               'button',
@@ -6810,9 +6783,8 @@ window.__ModuleLoader__.load({
               addResource,
               t,
               onChange: (nextVal) => act.editBlock(idx, nextVal, 'coalesce', false),
-              onDone: () => act.finishEditing(),
+              onDone: () => actionsRef.current.finishActiveEdit(),
               onSave: () => act.save(),
-              isGutterPointerDown: () => act.isGutterPointerDown(),
             }),
           );
         }
@@ -6828,7 +6800,7 @@ window.__ModuleLoader__.load({
               t,
               onCommit: (nextVal, mode, commitAfter) => act.editBlock(idx, nextVal, mode, commitAfter),
               onBlurSave: () => act.notifyCommitted(),
-              onDone: () => act.clearActiveBlock(),
+              onDone: () => actionsRef.current.finishActiveEdit(),
               onEditRawSource: () => act.openSourceEditor(idx),
             }),
           );
@@ -6853,7 +6825,7 @@ window.__ModuleLoader__.load({
               t,
               onCommit: (nextVal, mode, commitAfter) => act.editBlock(idx, nextVal, mode, commitAfter),
               onBlurSave: () => act.notifyCommitted(),
-              onDone: () => act.clearActiveBlock(),
+              onDone: () => actionsRef.current.finishActiveEdit(),
               onQuoteTable: act.hasQuoteExcerpt
                 ? () => act.quoteExcerpt({ text: blk.raw, startLine: blk.startLine, endLine: blk.endLine })
                 : undefined,
@@ -6876,9 +6848,8 @@ window.__ModuleLoader__.load({
               initialSlash: editingMeta?.initialSlash,
               t,
               onChange: (nextVal, mode) => act.editBlock(idx, nextVal === '' ? '\u200b' : nextVal, mode, false),
-              onDone: () => act.finishInlineEditing(idx, blk.raw),
+              onDone: () => actionsRef.current.finishActiveEdit(),
               onSave: () => act.save(),
-              isGutterPointerDown: () => act.isGutterPointerDown(),
               onMovePrev: () => act.movePrevBlock(idx),
               onMoveNext: () => act.moveNextBlock(idx),
               onSplitBlock: (before, after) => act.handleSplitBlock(idx, before, after),
@@ -6914,7 +6885,6 @@ window.__ModuleLoader__.load({
               ...hoverHandlers,
               'data-cv': cvAttr,
               'data-editable': 'true',
-              onClick: (ev) => actionsRef.current.handleProseClick(ev, idx, blk),
             },
             renderGutter(),
             h(
@@ -6936,7 +6906,6 @@ window.__ModuleLoader__.load({
               'data-cv': cvAttr,
               style: cvStyle,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => actionsRef.current.handleProseClick(ev, idx, blk) : undefined,
             },
             renderGutter(),
             h(SafeHtmlBlock, {
@@ -6964,7 +6933,6 @@ window.__ModuleLoader__.load({
               'data-cv': cvAttr,
               style: cvStyle,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => actionsRef.current.handleProseClick(ev, idx, blk) : undefined,
             },
             renderGutter(),
             h(ProseChunk, {
@@ -7005,7 +6973,6 @@ window.__ModuleLoader__.load({
               ...baseProps,
               ...hoverHandlers,
               'data-editable': editable ? 'true' : 'false',
-              onClick: editable ? (ev) => actionsRef.current.handleChatFenceClick(ev, idx) : undefined,
             },
             renderGutter(),
             h(MirroredChatFenceBlock, {
@@ -7115,8 +7082,6 @@ window.__ModuleLoader__.load({
         const [selectionPill, setSelectionPill] = React.useState(null); // { text, startLine, endLine, left, top }
         const [previewNode, setPreviewNode] = React.useState(null);
         const localPreviewRef = React.useRef(null);
-        const gutterPointerDownRef = React.useRef(false);
-        const gutterClearTimerRef = React.useRef(null);
         const dragInfoRef = React.useRef(null);
         dragInfoRef.current = dragInfo;
         const activeBlockRef = React.useRef(null);
@@ -7126,88 +7091,13 @@ window.__ModuleLoader__.load({
         const pendingDragCleanupRef = React.useRef(null);
         const suppressGripClickRef = React.useRef(false);
         const suppressGripClickTimerRef = React.useRef(null);
-        const suppressOutsideEditClickRef = React.useRef(false);
-
-        const clearGutterPointerDown = React.useCallback(() => {
-          gutterPointerDownRef.current = false;
-          if (gutterClearTimerRef.current) {
-            window.clearTimeout(gutterClearTimerRef.current);
-            gutterClearTimerRef.current = null;
-          }
-        }, []);
-
-        const markGutterPointerDown = React.useCallback(() => {
-          clearGutterPointerDown();
-          gutterPointerDownRef.current = true;
-          const scheduleClear = () => {
-            if (gutterClearTimerRef.current) window.clearTimeout(gutterClearTimerRef.current);
-            gutterClearTimerRef.current = window.setTimeout(clearGutterPointerDown, 0);
-          };
-          window.addEventListener('mouseup', scheduleClear, { once: true, capture: true });
-          window.addEventListener('dragend', scheduleClear, { once: true, capture: true });
-          gutterClearTimerRef.current = window.setTimeout(clearGutterPointerDown, 1500);
-        }, [clearGutterPointerDown]);
 
         React.useEffect(() => () => {
-          clearGutterPointerDown();
-          suppressOutsideEditClickRef.current = false;
-          if (pendingDragCleanupRef.current) {
-            pendingDragCleanupRef.current();
-            pendingDragCleanupRef.current = null;
-          }
+          pendingDragCleanupRef.current?.();
           if (suppressGripClickTimerRef.current) {
             window.clearTimeout(suppressGripClickTimerRef.current);
-            suppressGripClickTimerRef.current = null;
           }
-        }, [clearGutterPointerDown]);
-
-        // While editing a block, clicking another block/append area inside preview must first exit
-        // editing instead of immediately entering edit mode on that other block.
-        // Zero-timer pointerdown -> capture-phase click guard (no mouseup/setTimeout race).
-        React.useEffect(() => {
-          if (!editable) {
-            suppressOutsideEditClickRef.current = false;
-            return undefined;
-          }
-          const downEvent = typeof window.PointerEvent === 'function' ? 'pointerdown' : 'mousedown';
-          const onWindowPointerDown = (ev) => {
-            const pv = localPreviewRef.current;
-            if (activeBlockRef.current === null || !pv) {
-              suppressOutsideEditClickRef.current = false;
-              return;
-            }
-            const targetEl = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
-            if (!targetEl || !pv.contains(targetEl)) {
-              suppressOutsideEditClickRef.current = false;
-              return;
-            }
-            if (targetEl.closest?.('[data-editing="true"], .dms-block-gutter, .dms-popover-menu, .dms-move-banner')) {
-              suppressOutsideEditClickRef.current = false;
-              return;
-            }
-            suppressOutsideEditClickRef.current = true;
-          };
-          const onWindowClick = (ev) => {
-            if (!suppressOutsideEditClickRef.current) return;
-            suppressOutsideEditClickRef.current = false;
-            const pv = localPreviewRef.current;
-            const targetEl = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
-            if (!pv || !targetEl || !pv.contains(targetEl)) return;
-            if (targetEl.closest?.('.dms-block-gutter, .dms-popover-menu, .dms-move-banner')) return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            if (activeBlockRef.current !== null) {
-              actionsRef.current?.finishEditing?.();
-            }
-          };
-          window.addEventListener(downEvent, onWindowPointerDown, true);
-          window.addEventListener('click', onWindowClick, true);
-          return () => {
-            suppressOutsideEditClickRef.current = false;
-            window.removeEventListener(downEvent, onWindowPointerDown, true);
-            window.removeEventListener('click', onWindowClick, true);
-          };
-        }, [editable]);
+        }, []);
 
         const setCombinedPreviewRef = React.useCallback((el) => {
           localPreviewRef.current = el;
@@ -7501,7 +7391,6 @@ window.__ModuleLoader__.load({
         };
 
         const insertFreshBlockAt = (insertIdx, template = '/', openSlash = true) => {
-          clearGutterPointerDown();
           const seed = openSlash ? '/' : template;
           const nextDoc = insertBlockAt(markdown, blocks, insertIdx, seed);
           onUpdateDraft(nextDoc, 'force');
@@ -7514,6 +7403,20 @@ window.__ModuleLoader__.load({
           onUpdateDraft(nextDoc, 'force');
           setActiveBlock(null);
           notifyCommitted();
+        };
+
+        const finishActiveEdit = ({ keepEmpty = false } = {}) => {
+          const current = activeBlockRef.current;
+          if (current === null) return;
+          const block = blocks[current.index];
+          const usesInlineEditor = current.forceSource || block?.kind !== 'prose'
+            || !['math', 'table', 'frontmatter'].includes(block.subkind);
+          if (!keepEmpty && block && usesInlineEditor && !block.raw.replace(/\u200b/g, '').trim()) {
+            handleDeleteBlock(current.index);
+          } else {
+            setActiveBlock(null);
+            notifyCommitted();
+          }
         };
 
         const handleDuplicateBlock = (idx) => {
@@ -7867,34 +7770,45 @@ window.__ModuleLoader__.load({
           };
         }, [moveMode, previewNode, resolveDropTarget, updateDropTarget]);
 
-        const handleProseClick = (ev, idx, blk) => {
-          if (!editable) return;
-          if (suppressOutsideEditClickRef.current) {
-            suppressOutsideEditClickRef.current = false;
-            return;
-          }
-          const sel = window.getSelection?.();
-          if (sel && sel.toString().length > 0) return;
-
-          const cb = ev.target?.closest?.('input[type="checkbox"]');
-          if (cb) {
+        const handleBlockSurfaceClick = (ev) => {
+          const action = resolveBlockSurfaceClick(ev.currentTarget, ev.target, activeBlock?.index ?? null);
+          if (!action) return;
+          if (action.type === 'finish') {
             ev.preventDefault();
             ev.stopPropagation();
-            const allCbs = [...ev.currentTarget.querySelectorAll('input[type="checkbox"]')];
-            const cbIdx = allCbs.indexOf(cb);
+            finishActiveEdit();
+            return;
+          }
+          if (ev.defaultPrevented) return;
+          if (action.type === 'append') {
+            insertFreshBlockAt(blocks.length, '/', true);
+            return;
+          }
+          if (window.getSelection?.()?.toString().length > 0) return;
+
+          const { row, element } = action;
+          const idx = Number(row.getAttribute('data-dms-block-idx'));
+          const blk = blocks[idx];
+          if (!blk) return;
+          const cb = element.closest('input[type="checkbox"]');
+          if (cb && blk.kind === 'prose') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const cbIdx = [...row.querySelectorAll('input[type="checkbox"]')].indexOf(cb);
             if (cbIdx !== -1) {
               const toggled = toggleTaskCheckboxInBlock(blk.raw, cbIdx);
               if (toggled !== blk.raw) editBlock(idx, toggled, 'force', true);
             }
             return;
           }
-
-          if (ev.target?.closest?.('a, button, input, select, textarea, summary, .dms-block-gutter, .dms-popover-menu')) {
+          if (element.closest('a, button, input, select, textarea, summary')) return;
+          if (blk.kind === 'chat-fence') {
+            setActiveBlock({ index: idx, caretAt: 'end', forceSource: true });
             return;
           }
-          // Clicking directly on a native-rendered table cell opens VisualTableBlock with that exact cell focused!
+          // Open the visual table editor with the clicked cell focused.
           if (blk.subkind === 'table') {
-            const cell = ev.target?.closest?.('th, td');
+            const cell = element.closest('th, td');
             let initialCell = { row: 0, col: 0 };
             if (cell) {
               const tr = cell.parentElement;
@@ -7914,21 +7828,14 @@ window.__ModuleLoader__.load({
         };
 
         const toggleBlockMenu = (idx) => {
-          clearGutterPointerDown();
-          if (activeBlockRef.current !== null) {
-            setActiveBlock(null);
-            notifyCommitted();
-          }
+          // Explicit gutter actions keep the block list intact while using its indices.
+          finishActiveEdit({ keepEmpty: true });
           setDragInfo(null);
           setOpenMenuIdx((cur) => (cur === idx ? null : idx));
         };
 
         const startPickMoveBlock = (idx) => {
-          clearGutterPointerDown();
-          if (activeBlockRef.current !== null) {
-            setActiveBlock(null);
-            notifyCommitted();
-          }
+          finishActiveEdit({ keepEmpty: true });
           setOpenMenuIdx(null);
           setDragInfo({ fromIdx: idx, overIdx: idx, pos: 'above', mode: 'pick' });
         };
@@ -7952,17 +7859,13 @@ window.__ModuleLoader__.load({
           const onMoveThreshold = (me) => {
             if (Math.hypot(me.clientX - startX, me.clientY - startY) < 5) return;
             cleanup();
-            clearGutterPointerDown();
             if (suppressGripClickTimerRef.current) {
               window.clearTimeout(suppressGripClickTimerRef.current);
               suppressGripClickTimerRef.current = null;
             }
             suppressGripClickRef.current = true;
             try { window.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
-            if (activeBlockRef.current !== null) {
-              setActiveBlock(null);
-              notifyCommitted();
-            }
+            actionsRef.current.finishActiveEdit({ keepEmpty: true });
             setOpenMenuIdx(null);
             pointerPosRef.current = { x: me.clientX, y: me.clientY };
             const initial = resolveDropTarget(me.clientX, me.clientY) || { overIdx: idx, pos: 'above' };
@@ -7996,9 +7899,6 @@ window.__ModuleLoader__.load({
         actionsRef.current = {
           hasQuoteExcerpt: typeof onQuoteExcerpt === 'function',
           hasQuoteTool: typeof onQuoteTool === 'function',
-          hasActiveBlock: () => activeBlock !== null,
-          markGutterPointerDown,
-          isGutterPointerDown: () => gutterPointerDownRef.current,
           notifyCommitted,
           editBlock,
           insertFreshBlockAt,
@@ -8009,22 +7909,9 @@ window.__ModuleLoader__.load({
           handleSplitBlock,
           handleMergePrev,
           handleDeleteEmpty,
-          handleProseClick,
           save: () => { if (typeof onSave === 'function') onSave(); },
           enablePlugins: () => { if (typeof onEnablePlugins === 'function') onEnablePlugins(); },
-          clearActiveBlock: () => setActiveBlock(null),
-          finishEditing: () => {
-            setActiveBlock(null);
-            notifyCommitted();
-          },
-          finishInlineEditing: (idx, raw) => {
-            if (String(raw || '').replace(/\u200b/g, '').trim() === '') {
-              handleDeleteBlock(idx);
-            } else {
-              setActiveBlock(null);
-              notifyCommitted();
-            }
-          },
+          finishActiveEdit,
           movePrevBlock: (idx) => {
             notifyCommitted();
             if (idx > 0) setActiveBlock({ index: idx - 1, caretAt: 'end' });
@@ -8040,17 +7927,6 @@ window.__ModuleLoader__.load({
           startPickMoveBlock,
           onGripMouseDown,
           onGripClick,
-          handleChatFenceClick: (ev, idx) => {
-            if (!editable) return;
-            if (suppressOutsideEditClickRef.current) {
-              suppressOutsideEditClickRef.current = false;
-              return;
-            }
-            if (ev.target?.closest?.('a, button, .dms-block-gutter, .dms-popover-menu')) return;
-            const sel = window.getSelection?.();
-            if (sel && sel.toString().length > 0) return;
-            setActiveBlock({ index: idx, caretAt: 'end', forceSource: true });
-          },
           quoteExcerpt: (payload) => { if (typeof onQuoteExcerpt === 'function') onQuoteExcerpt(payload); },
           quoteTool: (payload) => { if (typeof onQuoteTool === 'function') onQuoteTool(payload); },
           quoteBlock: (blk) => {
@@ -8073,6 +7949,17 @@ window.__ModuleLoader__.load({
             }
           },
         };
+
+        const hasActiveEdit = editable && activeBlock !== null;
+        React.useEffect(() => {
+          if (!hasActiveEdit || !previewNode) return undefined;
+          const ownerDocument = previewNode.ownerDocument;
+          const onOutsideClick = (ev) => {
+            if (!previewNode.contains(ev.target)) actionsRef.current.finishActiveEdit();
+          };
+          ownerDocument.addEventListener('click', onOutsideClick, true);
+          return () => ownerDocument.removeEventListener('click', onOutsideClick, true);
+        }, [hasActiveEdit, previewNode]);
 
         let toolCardCount = 0;
         const movingBlock = dragInfo ? renderBlocks[dragInfo.fromIdx] : null;
@@ -8098,6 +7985,11 @@ window.__ModuleLoader__.load({
             className: 'dms-pane-preview',
             ref: setCombinedPreviewRef,
             onScroll: onPreviewScroll,
+            // Focus can move during mousedown. Only the click decides whether to
+            // close the current editor or open one; blur must not end the edit first.
+            onClickCapture: hasActiveEdit ? handleBlockSurfaceClick : undefined,
+            onClick: editable && !hasActiveEdit ? handleBlockSurfaceClick : undefined,
+            'data-block-edit-ready': editable && !hasActiveEdit && !dragInfo ? '' : undefined,
             'data-dms-preview': '',
             'data-move-mode': dragInfo?.mode || undefined,
           },
@@ -8228,13 +8120,6 @@ window.__ModuleLoader__.load({
               {
                 className: 'dms-append-zone',
                 style: { marginLeft: '42px' },
-                onClick: () => {
-                  if (suppressOutsideEditClickRef.current) {
-                    suppressOutsideEditClickRef.current = false;
-                    return;
-                  }
-                  insertFreshBlockAt(blocks.length, '/', true);
-                },
               },
               t('addBlockHint'),
             ),
@@ -8681,8 +8566,8 @@ window.__ModuleLoader__.load({
             });
             store.update(tabKey, {
               saving: false,
+              // The editor may have typed a newer draft while this write was in flight.
               text: cleanDraft,
-              draft: cur.draft,
               version: res.version,
               absolutePath: res.path || filePath,
               conflict: null,
@@ -8715,17 +8600,26 @@ window.__ModuleLoader__.load({
 
         // Auto-save ONLY after a block edit finishes / commits (never mid-typing, never stealing focus!)
         const blockSaveTimerRef = React.useRef(null);
+        const pendingCommitRef = React.useRef(false);
         const scheduleBlockCommitSave = React.useCallback(() => {
           if (blockSaveTimerRef.current) clearTimeout(blockSaveTimerRef.current);
           blockSaveTimerRef.current = setTimeout(() => {
             blockSaveTimerRef.current = null;
             const cur = store.get(tabKey);
-            if (cur.loading || cur.saving || cur.conflict) return;
-            if (cur.draft.replace(/\u200b/g, '') !== cur.text) {
+            if (cur.loading || cur.conflict) return;
+            if (cur.saving) {
+              pendingCommitRef.current = true;
+            } else {
               void saveDocument();
             }
           }, 80);
         }, [tabKey, saveDocument]);
+
+        React.useEffect(() => {
+          if (st.saving || !pendingCommitRef.current) return;
+          pendingCommitRef.current = false;
+          if (!st.saveError && !st.conflict) scheduleBlockCommitSave();
+        }, [st.saving, st.saveError, st.conflict, scheduleBlockCommitSave]);
 
         React.useEffect(() => {
           return () => {
@@ -9316,6 +9210,7 @@ window.__ModuleLoader__.load({
         };
 
         const onRootKeyDown = (ev) => {
+          if (ev.defaultPrevented) return;
           if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
             ev.preventDefault();
             void saveDocument();
@@ -9595,7 +9490,7 @@ window.__ModuleLoader__.load({
                   {
                     type: 'button',
                     className: 'dms-fmt-btn',
-                    disabled: !st.undoStack || st.undoStack.length === 0,
+                    disabled: !st.undoStack?.length,
                     title: `${t('undo')} (Ctrl/Cmd+Z)`,
                     'aria-label': t('undo'),
                     onClick: () => { if (store.undo(tabKey)) scheduleBlockCommitSave(); },
@@ -9608,7 +9503,7 @@ window.__ModuleLoader__.load({
                   {
                     type: 'button',
                     className: 'dms-fmt-btn',
-                    disabled: !st.redoStack || st.redoStack.length === 0,
+                    disabled: !st.redoStack?.length,
                     title: `${t('redo')} (Ctrl/Cmd+Shift+Z)`,
                     'aria-label': t('redo'),
                     onClick: () => { if (store.redo(tabKey)) scheduleBlockCommitSave(); },
