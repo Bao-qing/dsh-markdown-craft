@@ -6,8 +6,10 @@ import { Readable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 import { apply, rebaseMarkdownRelativePaths } from '../index.js';
 
+const ownerPeer = { principal: { kind: 'owner' } };
+
 function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
-  let routeHandler = null;
+  let registeredRoute = null;
   let registeredTool = null;
   const versions = new Map();
   let versionSeq = 1;
@@ -92,15 +94,10 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
   const ctx = {
     fs: fsService,
     ...(options.fiberEntry ? { fiber: { entry: options.fiberEntry } } : {}),
-    connection: {
-      requestRejection({ headers }) {
-        return headers['x-reject'] ? 401 : undefined;
-      },
-    },
     webServer: {
       register(route) {
-        routeHandler = route.handler;
-        return () => { routeHandler = null; };
+        registeredRoute = route;
+        return () => { registeredRoute = null; };
       },
     },
     get(key) {
@@ -116,12 +113,12 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
 
   apply(ctx, options.config);
 
-  async function callApi(method, subPath, body, headers = {}) {
+  async function callApi(method, subPath, body, peer = ownerPeer) {
     const rawBody = body === undefined ? '' : JSON.stringify(body);
     const req = Readable.from(rawBody ? [Buffer.from(rawBody, 'utf8')] : []);
     req.method = method;
     req.url = `/api/dsh-md-craft${subPath}`;
-    req.headers = headers;
+    req.headers = {};
 
     let statusCode = 200;
     let responseText = '';
@@ -136,11 +133,11 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
       set statusCode(v) { statusCode = v; },
     };
 
-    await routeHandler(req, res);
+    await registeredRoute.handler(req, res, peer);
     return { status: statusCode, json: responseText ? JSON.parse(responseText) : {} };
   }
 
-  return { callApi, getTool: () => registeredTool };
+  return { callApi, routeAuth: registeredRoute.auth, getTool: () => registeredTool };
 }
 
 describe('index.js Host plugin routes & agent tool', () => {
@@ -158,12 +155,21 @@ describe('index.js Host plugin routes & agent tool', () => {
     await rm(outsideFile, { force: true });
   });
 
-  it('rejects unauthorized HTTP requests and out-of-workspace file paths', async () => {
+  it('requires WebServer authentication and an admitted owner peer for reads and writes', async () => {
+    const { callApi, routeAuth } = createMockContext(tmpDir);
+    assert.equal(routeAuth, 'required');
+
+    const withoutPeer = await callApi('GET', '/file?path=README.md', undefined, null);
+    assert.equal(withoutPeer.status, 401);
+
+    const nonOwner = await callApi('POST', '/file', { path: 'README.md', content: '# No' }, {
+      principal: { kind: 'guest' },
+    });
+    assert.equal(nonOwner.status, 403);
+  });
+
+  it('rejects out-of-workspace file paths even for the admitted owner', async () => {
     const { callApi } = createMockContext(tmpDir);
-
-    const unauth = await callApi('GET', '/file?path=README.md', undefined, { 'x-reject': '1' });
-    assert.equal(unauth.status, 401);
-
     const escapeRead = await callApi('GET', `/file?path=${encodeURIComponent(outsideFile)}`);
     assert.equal(escapeRead.status, 403);
     assert.equal(escapeRead.json.code, 'PATH_OUT_OF_BOUNDS');
@@ -171,7 +177,7 @@ describe('index.js Host plugin routes & agent tool', () => {
 
   it('reads, writes with FsVersion optimistic lock, and returns 409 on stale version', async () => {
     const { callApi } = createMockContext(tmpDir);
-    const notePath = path.join(tmpDir, 'demo.md');
+    const notePath = path.join(tmpDir, '含空格的 note #1.md');
     await writeFile(notePath, '# Hello\n', 'utf8');
 
     const loaded = await callApi('GET', `/file?path=${encodeURIComponent(notePath)}`);

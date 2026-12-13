@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 export const name = 'dsh-markdown-craft';
-export const inject = ['webServer', 'connection', 'fs'];
+export const inject = ['webServer', 'fs'];
 
 const ROUTE_PREFIX = '/api/dsh-md-craft';
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -1267,10 +1267,11 @@ export function apply(ctx, config) {
     const disposeRoute = ctx.webServer.register({
       kind: 'prefix',
       path: ROUTE_PREFIX,
-      async handler(req, res) {
-        const rejection = ctx.connection.requestRejection({ headers: req.headers });
-        if (rejection !== undefined) {
-          sendJson(res, rejection, { error: 'Unauthorized' });
+      auth: 'required',
+      async handler(req, res, peer) {
+        // WebServer admits the request; this filesystem API is owner-only.
+        if (peer?.principal?.kind !== 'owner') {
+          sendJson(res, peer ? 403 : 401, { error: peer ? 'Forbidden' : 'Unauthorized' });
           return;
         }
 
