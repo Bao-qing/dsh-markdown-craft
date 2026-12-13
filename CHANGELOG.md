@@ -2,6 +2,11 @@
 
 All notable changes to `dsh-markdown-craft` (formerly `dsh-markdown-studio`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Markdown file requests use WebServer authentication on newer DSH releases and Connection admission on older supported releases. Both require an authenticated owner.
+
 ## [0.6.2] - 2026-12-02
 
 ### Fixed

@@ -89,6 +89,7 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
       },
     },
     ...(options.configEditor ? { configEditor: options.configEditor } : {}),
+    ...(options.connection ? { connection: options.connection } : {}),
   };
 
   const ctx = {
@@ -113,12 +114,12 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
 
   apply(ctx, options.config);
 
-  async function callApi(method, subPath, body, peer = ownerPeer) {
+  async function callApi(method, subPath, body, peer = ownerPeer, headers = {}) {
     const rawBody = body === undefined ? '' : JSON.stringify(body);
     const req = Readable.from(rawBody ? [Buffer.from(rawBody, 'utf8')] : []);
     req.method = method;
     req.url = `/api/dsh-md-craft${subPath}`;
-    req.headers = {};
+    req.headers = headers;
 
     let statusCode = 200;
     let responseText = '';
@@ -133,7 +134,8 @@ function createMockContext(workspaceDir, sessionEvents = [], options = {}) {
       set statusCode(v) { statusCode = v; },
     };
 
-    await registeredRoute.handler(req, res, peer);
+    if (options.legacyWebServer) await registeredRoute.handler(req, res);
+    else await registeredRoute.handler(req, res, peer);
     return { status: statusCode, json: responseText ? JSON.parse(responseText) : {} };
   }
 
@@ -156,7 +158,11 @@ describe('index.js Host plugin routes & agent tool', () => {
   });
 
   it('requires WebServer authentication and an admitted owner peer for reads and writes', async () => {
-    const { callApi, routeAuth } = createMockContext(tmpDir);
+    const { callApi, routeAuth } = createMockContext(tmpDir, [], {
+      connection: {
+        admit() { assert.fail('modern routes must use the peer admitted by WebServer'); },
+      },
+    });
     assert.equal(routeAuth, 'required');
 
     const withoutPeer = await callApi('GET', '/file?path=README.md', undefined, null);
@@ -166,6 +172,40 @@ describe('index.js Host plugin routes & agent tool', () => {
       principal: { kind: 'guest' },
     });
     assert.equal(nonOwner.status, 403);
+  });
+
+  it('authenticates reads and writes when the legacy WebServer supplies no peer', async () => {
+    const connection = {
+      requestRejection() { assert.fail('legacy admission must also check the admitted principal'); },
+      admit({ headers }) {
+        assert.equal(this, connection);
+        if (headers.origin === 'http://untrusted.example') return { rejection: 403 };
+        if (headers.cookie === 'legacy=owner') return { peer: ownerPeer };
+        if (headers.cookie === 'legacy=guest') return { peer: { principal: { kind: 'guest' } } };
+        return { rejection: 401 };
+      },
+    };
+    const { callApi } = createMockContext(tmpDir, [], { connection, legacyWebServer: true });
+    const pathname = path.join(tmpDir, 'legacy.md');
+    await writeFile(pathname, '# Legacy\n', 'utf8');
+    const endpoint = '/file?path=legacy.md';
+    const update = { path: 'legacy.md', content: '# Saved\n' };
+    const ownerHeaders = { cookie: 'legacy=owner' };
+
+    assert.equal((await callApi('GET', endpoint)).status, 401);
+    assert.equal((await callApi('GET', endpoint, undefined, null, {
+      ...ownerHeaders, origin: 'http://untrusted.example',
+    })).status, 403);
+    assert.equal((await callApi('POST', '/file', update, null, { cookie: 'legacy=guest' })).status, 403);
+    assert.equal(await readFile(pathname, 'utf8'), '# Legacy\n');
+
+    const read = await callApi('GET', endpoint, undefined, null, ownerHeaders);
+    assert.equal(read.status, 200);
+    assert.equal(read.json.content, '# Legacy\n');
+    assert.equal((await callApi('POST', '/file', {
+      ...update, expectedVersion: read.json.version,
+    }, null, ownerHeaders)).status, 200);
+    assert.equal(await readFile(pathname, 'utf8'), '# Saved\n');
   });
 
   it('rejects out-of-workspace file paths even for the admitted owner', async () => {

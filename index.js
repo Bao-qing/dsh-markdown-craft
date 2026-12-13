@@ -1269,17 +1269,28 @@ export function apply(ctx, config) {
       path: ROUTE_PREFIX,
       auth: 'required',
       async handler(req, res, peer) {
-        // WebServer admits the request; this filesystem API is owner-only.
-        if (peer?.principal?.kind !== 'owner') {
-          sendJson(res, peer ? 403 : 401, { error: peer ? 'Forbidden' : 'Unauthorized' });
-          return;
-        }
-
-        const url = new URL(req.url || '/', 'http://127.0.0.1');
-        const subPath = url.pathname.slice(ROUTE_PREFIX.length) || '/';
-        const method = (req.method || 'GET').toUpperCase();
-
         try {
+          let rejection;
+          if (peer == null) {
+            const connection = ctx.get('connection');
+            // Legacy WebServer calls handlers without a Peer. Only legacy
+            // Connection exposes requestRejection; admit also gives us the principal.
+            if (typeof connection?.requestRejection === 'function' && typeof connection.admit === 'function') {
+              ({ peer, rejection } = connection.admit({ headers: req.headers }));
+            }
+          }
+          if (rejection === undefined && peer?.principal?.kind !== 'owner') {
+            rejection = peer == null ? 401 : 403;
+          }
+          if (rejection !== undefined) {
+            sendJson(res, rejection, { error: rejection === 403 ? 'Forbidden' : 'Unauthorized' });
+            return;
+          }
+
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          const subPath = url.pathname.slice(ROUTE_PREFIX.length) || '/';
+          const method = (req.method || 'GET').toUpperCase();
+
           if (subPath === '/file' && method === 'GET') {
             const filePath = url.searchParams.get('path');
             const sessionId = url.searchParams.get('sessionId') || undefined;
